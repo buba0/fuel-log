@@ -717,7 +717,7 @@ function economy_chart(array $rows, array $units, string $currency = 'PLN'): voi
                 t('Fuel before filling') => display_value($units, 'volume', $row['tank_before_liters']) . ' ' . unit_label($units['volume']),
                 t('Odometer') => display_value($units, 'distance', $row['odometer_km']) . ' ' . unit_label($units['distance']),
                 t('Unit price') => display_value($units, 'price', $row['price_per_liter'], 3) . ' ' . $currency . '/' . unit_label($units['price']),
-                t('Amount paid') => localized_decimal($row['total_paid'], 2) . ' ' . $currency,
+                t('Amount paid') => localized_decimal((float) $row['total_paid'], 2) . ' ' . $currency,
             ] as $label => $value): ?>
                 <div><dt><?= e($label) ?></dt><dd><?= e($value) ?></dd></div>
             <?php endforeach ?>
