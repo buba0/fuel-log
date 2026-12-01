@@ -33,18 +33,24 @@ function html_start(string $title, string $theme = 'system'): void
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?= e(t($title)) ?> · Fuel Log</title>
+    <meta name="theme-color" content="#f3f5fb" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#060a1f" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+    <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/assets/fonts/ibm-plex-sans-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/assets/fonts/ibm-plex-mono-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/assets/app.css?v=<?= e(substr(hash_file('sha256', __DIR__ . '/../public/assets/app.css'), 0, 12)) ?>">
     <script defer src="/assets/app.js?v=<?= e(substr(hash_file('sha256', __DIR__ . '/../public/assets/app.js'), 0, 12)) ?>"></script>
 </head>
 <body>
+<div class="bg" aria-hidden="true"><div class="bg-glow g1"></div><div class="bg-glow g2"></div><div class="bg-glow g3"></div><div class="bg-grid"></div><canvas id="net"></canvas></div>
 <?php
 }
 
 function brand(): string
 {
     return '<a class="brand" href="' . e(url('dashboard')) . '"><span class="brand-icon">'
-        . icon('fuel') . '</span><span>Fuel Log</span></a>';
+        . icon('fuel') . '</span><span>fuel-log</span></a>';
 }
 
 function action_link(string $label, string $page, array $args = [], string $style = 'secondary', ?string $glyph = null): string
@@ -66,22 +72,24 @@ function layout_start(array $user, string $page, string $title, string $notice, 
     html_start($title, $user['theme'] ?? 'system');
     ?>
 <div class="app-shell">
-    <aside class="sidebar" data-menu>
-        <div class="sidebar-header">
-            <?= brand() ?>
-            <button type="button" class="menu-toggle" data-menu-toggle aria-label="<?= e(t('Toggle navigation')) ?>" aria-controls="navigation" aria-expanded="false" hidden><?= icon('menu') ?></button>
+    <header class="sidebar" data-menu>
+        <div class="sidebar-inner">
+            <div class="sidebar-header">
+                <?= brand() ?>
+            </div>
+            <nav id="navigation" class="nav-list" aria-label="<?= e(t('Main navigation')) ?>">
+                <?php foreach ($navigation as [$target, $label, $glyph, $pages]): ?>
+                    <a class="nav-link" href="<?= e(url($target)) ?>"<?= in_array($page, $pages, true) ? ' aria-current="page"' : '' ?>><?= icon($glyph) ?><span><?= e(t($label)) ?></span></a>
+                <?php endforeach ?>
+            </nav>
+            <div class="sidebar-footer">
+                <span class="user-avatar" aria-hidden="true"><?= e(strtoupper($user['username'][0])) ?></span>
+                <strong class="user-name" title="<?= e($user['username']) ?>"><?= e($user['username']) ?></strong>
+                <form method="post" action="<?= e(url('logout')) ?>"><?= csrf() ?><button class="signout" type="submit" aria-label="<?= e(t('Sign out')) ?>" title="<?= e(t('Sign out')) ?>"><?= icon('logout') ?></button></form>
+                <button type="button" class="menu-toggle" data-menu-toggle aria-label="<?= e(t('Toggle navigation')) ?>" aria-controls="navigation" aria-expanded="false" hidden><?= icon('menu') ?></button>
+            </div>
         </div>
-        <nav id="navigation" class="nav-list" aria-label="<?= e(t('Main navigation')) ?>">
-            <?php foreach ($navigation as [$target, $label, $glyph, $pages]): ?>
-                <a class="nav-link" href="<?= e(url($target)) ?>"<?= in_array($page, $pages, true) ? ' aria-current="page"' : '' ?>><?= icon($glyph) ?><span><?= e(t($label)) ?></span></a>
-            <?php endforeach ?>
-        </nav>
-        <div class="sidebar-footer">
-            <span class="user-avatar" aria-hidden="true"><?= e(strtoupper($user['username'][0])) ?></span>
-            <strong class="user-name" title="<?= e($user['username']) ?>"><?= e($user['username']) ?></strong>
-            <form method="post" action="<?= e(url('logout')) ?>"><?= csrf() ?><button class="signout" type="submit" aria-label="<?= e(t('Sign out')) ?>" title="<?= e(t('Sign out')) ?>"><?= icon('logout') ?></button></form>
-        </div>
-    </aside>
+    </header>
     <div class="workspace">
         <main class="main" id="main">
             <?php if ($notice !== ''): ?><div class="notice notice-success" role="status"><?= e($notice) ?></div><?php endif ?>
@@ -108,6 +116,8 @@ function auth_page(string $page, string $error, bool $allowSignup): void
     ?>
 <main class="auth-page">
     <div class="auth-card panel">
+        <div class="card-bar" aria-hidden="true"><i></i><i></i><i></i><span>fuel-log: ~ <?= $register ? 'register' : 'login' ?></span></div>
+        <div class="auth-body">
         <?= brand() ?>
         <h1><?= e(t($title)) ?></h1>
         <?php if ($error !== ''): ?><div class="notice notice-error" role="alert"><?= e($error) ?></div><?php endif ?>
@@ -123,6 +133,7 @@ function auth_page(string $page, string $error, bool $allowSignup): void
         <?php else: ?><p><?= e(t('Account registration is closed.')) ?></p><?php endif ?>
         <?php if ($register || $allowSignup): ?><p class="auth-switch"><a href="<?= e(url($register ? 'login' : 'register')) ?>"><?= e(t($register ? 'Back to sign in' : 'Create an account')) ?></a></p><?php endif ?>
         <p class="auth-switch"><a href="<?= e(url($page, ['lang' => $otherLanguage])) ?>" lang="<?= e($otherLanguage) ?>" hreflang="<?= e($otherLanguage) ?>"><?= $otherLanguage === 'pl' ? 'Polski' : 'English' ?></a></p>
+        </div>
     </div>
 </main>
 </body></html>
@@ -133,7 +144,7 @@ function message_page(string $title, string $message): void
 {
     html_start($title);
     ?>
-<main class="auth-page"><div class="auth-card panel"><?= brand() ?><h1><?= e(t($title)) ?></h1><p><?= e(t($message)) ?></p><?= action_link('Open Fuel Log', 'dashboard') ?></div></main></body></html>
+<main class="auth-page"><div class="auth-card panel"><div class="card-bar" aria-hidden="true"><i></i><i></i><i></i><span>fuel-log: ~</span></div><div class="auth-body"><?= brand() ?><h1><?= e(t($title)) ?></h1><p><?= e(t($message)) ?></p><?= action_link('Open Fuel Log', 'dashboard') ?></div></div></main></body></html>
 <?php
 }
 
