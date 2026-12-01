@@ -522,7 +522,7 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
 <?php return; endif; ?>
 <?php anomaly_notices($rows, $stats['in_range'], $user); ?>
 <?php if ($dashboard): ?>
-    <?php dashboard_metrics($stats, $user); ?>
+    <?php dashboard_metrics($stats, $user, $rows ? $rows[array_key_last($rows)] : null); ?>
     <div class="content-grid report-grid">
         <section class="panel">
             <div class="panel-header"><h2><?= e(t('Fuel economy')) ?></h2></div>
@@ -544,8 +544,24 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
 <?php endif;
 }
 
-function dashboard_metrics(array $stats, array $user): void
+function dashboard_metrics(array $stats, array $user, ?array $lastFill = null): void
 {
+    // Time since the most recent fill-up of the selected vehicle(s), counted to today
+    // regardless of the chosen date range: it answers "when did I last refuel?".
+    $sinceValue = '—';
+    $sinceUnit = '';
+    $sinceDetail = '';
+    if ($lastFill !== null) {
+        $days = (int) (new DateTimeImmutable($lastFill['filled_at']))->diff(new DateTimeImmutable('today'))->format('%r%a');
+        $days = max(0, $days);
+        if ($days === 0) {
+            $sinceValue = t('Today');
+        } else {
+            $sinceValue = (string) $days;
+            $sinceUnit = $days === 1 ? t('day') : t('days');
+        }
+        $sinceDetail = localized_date($lastFill['filled_at']) . ' · ' . $lastFill['car_name'];
+    }
     $units = units_for($user);
     $volume = unit_label($units['volume']);
     $distance = unit_label($units['distance']);
@@ -554,6 +570,7 @@ function dashboard_metrics(array $stats, array $user): void
     $costPerDistance = $stats['cost_per_km'] === null ? '—'
         : localized_decimal($stats['cost_per_km'] * fuel_to_metric(1, 'distance', $units['distance']));
     $cards = [
+        ['Time since last fill-up', $sinceValue, $sinceUnit, 'clock', $sinceDetail],
         ['Fuel added', display_value($units, 'volume', $stats['total_liters']), $volume, 'fuel'],
         ['Total spent', localized_decimal($stats['total_paid']), $currency, 'money'],
         ['Distance driven', display_value($units, 'distance', $stats['distance_km'], 1), $distance, 'distance'],
@@ -568,10 +585,11 @@ function dashboard_metrics(array $stats, array $user): void
     ];
     ?>
 <section class="stats-grid" aria-label="<?= e(t('Fill-up statistics')) ?>">
-    <?php foreach ($cards as [$label, $value, $unit, $glyph]): ?>
+    <?php foreach ($cards as $card): [$label, $value, $unit, $glyph] = $card; $detail = $card[4] ?? ''; ?>
     <article class="stat-card">
         <div class="stat-top"><h2 class="stat-label"><?= e(t($label)) ?></h2><span class="stat-icon"><?= icon($glyph) ?></span></div>
         <div class="stat-value"><?= e($value) ?><?php if ($unit !== '' && $value !== '—'): ?> <span class="stat-unit"><?= e($unit) ?></span><?php endif ?></div>
+        <?php if ($detail !== ''): ?><p class="stat-detail"><?= e($detail) ?></p><?php endif ?>
     </article>
     <?php endforeach ?>
 </section>
