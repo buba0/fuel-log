@@ -28,7 +28,7 @@ public final class Icons {
         return new ImageIcon(render(size));
     }
 
-    static BufferedImage render(int size) {
+    public static BufferedImage render(int size) {
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
