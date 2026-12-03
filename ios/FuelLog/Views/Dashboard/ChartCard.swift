@@ -44,10 +44,14 @@ struct ChartCard: View {
             .pickerStyle(.segmented)
 
             Group {
+                if !model.loadedOnce {
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
                 switch mode {
                 case .economy: economyChart
                 case .spending: spendingChart
                 case .price: priceChart
+                }
                 }
             }
             .frame(height: 220)
