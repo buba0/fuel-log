@@ -47,7 +47,7 @@ import java.util.concurrent.ExecutionException;
 
 import static fuellog.I18n.t;
 
-/** Main application window: toolbar filters, Dashboard and Fill-ups tabs, status bar. */
+/** Main application window: toolbar filters, the Dashboard, Fill-ups, Vehicles, Stations, Fuel prices and Alerts tabs, status bar. */
 public final class MainWindow extends JFrame {
     /** A labelled choice for combo boxes. */
     static final class Choice {
@@ -89,6 +89,15 @@ public final class MainWindow extends JFrame {
     private final JTabbedPane tabs = new JTabbedPane();
     private final DashboardPanel dashboard;
     private final FillupsPanel fillups;
+    private final RecordsPanel vehicles;
+    private final RecordsPanel stations;
+    private final PricesPanel prices;
+    private final AlertsPanel alerts;
+    private List<Row> carRows = List.of();
+    private List<Row> stationRows = List.of();
+    private List<Row> alertRows = List.of();
+    private String previousPeriod;
+    private boolean updatingPeriod;
     private final JComboBox<Choice> period = new JComboBox<>();
     private final JComboBox<Choice> vehicle = new JComboBox<>();
     private final JLabel status = new JLabel(" ");
@@ -108,11 +117,18 @@ public final class MainWindow extends JFrame {
         addAction = action(t("Add fill-up…"), KeyStroke.getKeyStroke(KeyEvent.VK_N, java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx()), e -> addFill());
 
         dashboard = new DashboardPanel(this::showDetails);
-        fillups = new FillupsPanel(this::showDetails, this::confirmDelete);
+        fillups = new FillupsPanel(this::showDetails, this::editFill, this::confirmDelete, this::exportFillups);
+        vehicles = vehiclesPanel();
+        stations = stationsPanel();
+        prices = new PricesPanel();
+        alerts = new AlertsPanel(a -> reviewAlert(a, "apply"), a -> reviewAlert(a, "dismiss"), this::editAlertFill, this::recalculateAlerts);
         tabs.addTab(t("Dashboard"), dashboard);
         tabs.addTab(t("Fill-ups"), fillups);
-        tabs.setMnemonicAt(0, KeyEvent.VK_1);
-        tabs.setMnemonicAt(1, KeyEvent.VK_2);
+        tabs.addTab(t("Vehicles"), vehicles);
+        tabs.addTab(t("Stations"), stations);
+        tabs.addTab(t("Fuel prices"), prices);
+        tabs.addTab(t("Alerts"), alerts);
+        for (int i = 0; i < tabs.getTabCount(); i++) tabs.setMnemonicAt(i, KeyEvent.VK_1 + i);
 
         JPanel connected = new JPanel(new BorderLayout());
         connected.add(toolbar(), BorderLayout.NORTH);
@@ -174,7 +190,18 @@ public final class MainWindow extends JFrame {
         JMenuItem quit = new JMenuItem(t("Exit"));
         quit.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_Q, mask));
         quit.addActionListener(e -> dispose());
+        JMenuItem addVehicle = new JMenuItem(t("Add vehicle…"));
+        addVehicle.addActionListener(e -> editVehicle(null));
+        JMenuItem addStation = new JMenuItem(t("Add station…"));
+        addStation.addActionListener(e -> editStation(null));
+        JMenuItem export = new JMenuItem(t("Export fill-ups…"));
+        export.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, mask | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+        export.addActionListener(e -> exportFillups());
         file.add(new JMenuItem(addAction));
+        file.add(addVehicle);
+        file.add(addStation);
+        file.addSeparator();
+        file.add(export);
         file.add(new JMenuItem(refreshAction));
         file.addSeparator();
         file.add(connect);
@@ -214,12 +241,14 @@ public final class MainWindow extends JFrame {
         }
         view.add(units);
         view.add(language);
-        JMenuItem dash = new JMenuItem(t("Dashboard"));
-        dash.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1, mask));
-        dash.addActionListener(e -> tabs.setSelectedIndex(0));
-        JMenuItem list = new JMenuItem(t("Fill-ups"));
-        list.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_2, mask));
-        list.addActionListener(e -> tabs.setSelectedIndex(1));
+        List<JMenuItem> tabItems = new java.util.ArrayList<>();
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            int index = i;
+            JMenuItem item = new JMenuItem(tabs.getTitleAt(i));
+            item.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_1 + i, mask));
+            item.addActionListener(e -> tabs.setSelectedIndex(index));
+            tabItems.add(item);
+        }
         JMenuItem search = new JMenuItem(t("Search fill-ups"));
         search.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F, mask));
         search.addActionListener(e -> {
@@ -246,14 +275,28 @@ public final class MainWindow extends JFrame {
             if (client != null && vehicle.getItemCount() > 0) vehicle.setSelectedIndex(0);
         });
         view.addSeparator();
-        view.add(dash);
-        view.add(list);
+        for (JMenuItem item : tabItems) view.add(item);
+        view.addSeparator();
         view.add(search);
         view.add(chart);
         view.addSeparator();
         view.add(periodItem);
         view.add(vehicleItem);
         view.add(allVehicles);
+
+        JMenu account = new JMenu(t("Account"));
+        JMenuItem preferences = new JMenuItem(t("Preferences…"));
+        preferences.addActionListener(e -> openPreferences());
+        JMenuItem tokens = new JMenuItem(t("API tokens…"));
+        tokens.addActionListener(e -> {
+            if (client != null) AccountDialogs.tokens(this, client, this::currentTokenRevoked);
+        });
+        JMenuItem recalculate = new JMenuItem(t("Recalculate alerts"));
+        recalculate.addActionListener(e -> recalculateAlerts());
+        account.add(preferences);
+        account.add(tokens);
+        account.addSeparator();
+        account.add(recalculate);
 
         JMenu help = new JMenu(t("Help"));
         help.setMnemonic(KeyEvent.VK_H);
@@ -273,6 +316,7 @@ public final class MainWindow extends JFrame {
 
         bar.add(file);
         bar.add(view);
+        bar.add(account);
         bar.add(help);
         return bar;
     }
@@ -299,14 +343,28 @@ public final class MainWindow extends JFrame {
         JLabel periodLabel = new JLabel(t("Period:") + " ");
         periodLabel.setLabelFor(period);
         bar.add(periodLabel);
+        // Arrow keys move through the open list without applying each entry; Enter or a click applies it.
+        period.putClientProperty("JComboBox.isTableCellEditor", Boolean.TRUE);
+        vehicle.putClientProperty("JComboBox.isTableCellEditor", Boolean.TRUE);
         period.addItem(new Choice("0", t("Lifetime")));
         period.addItem(new Choice("30", t("Last 30 days")));
         period.addItem(new Choice("90", t("Last 90 days")));
         period.addItem(new Choice("365", t("Last 365 days")));
+        period.addItem(new Choice("year", t("This year")));
+        period.addItem(new Choice("custom", customLabel()));
         period.setSelectedItem(new Choice(config.get("period", "0"), ""));
+        if (period.getSelectedIndex() < 0) period.setSelectedIndex(0);
+        previousPeriod = ((Choice) period.getSelectedItem()).value;
         period.addActionListener(e -> {
+            if (updatingPeriod) return;
             Choice c = (Choice) period.getSelectedItem();
-            if (c != null) config.put("period", c.value);
+            if (c == null) return;
+            if (c.value.equals("custom") && !chooseCustomRange()) {
+                setPeriod(previousPeriod);
+                return;
+            }
+            previousPeriod = c.value;
+            config.put("period", c.value);
             refresh();
         });
         period.setMaximumSize(period.getPreferredSize());
@@ -351,6 +409,9 @@ public final class MainWindow extends JFrame {
         connection++;
         snapshot = null;
         client = null;
+        carRows = List.of();
+        stationRows = List.of();
+        alertRows = List.of();
         String server = config.server();
         String token = config.token();
         if (!server.isEmpty() && !token.isEmpty()) {
@@ -437,16 +498,19 @@ public final class MainWindow extends JFrame {
         int gen = ++generation;
         Choice p = (Choice) period.getSelectedItem();
         Choice v = (Choice) vehicle.getSelectedItem();
-        int days = p == null ? 0 : Integer.parseInt(p.value);
-        String from = days > 0 ? LocalDate.now().minusDays(days).toString() : null;
+        String[] range = range(p == null ? "0" : p.value);
+        String from = range[0];
+        String to = range[1];
         String carId = v == null ? "" : v.value;
+        loadDirectory();
+        loadAlerts();
         busy.setVisible(true);
         refreshAction.setEnabled(false);
         setStatus(t("Updating…"), false);
         new SwingWorker<ApiClient.Snapshot, Void>() {
             @Override
             protected ApiClient.Snapshot doInBackground() throws Exception {
-                return api.snapshot(from, carId);
+                return api.snapshot(from, to, carId);
             }
 
             @Override
@@ -475,6 +539,12 @@ public final class MainWindow extends JFrame {
         List<Row> rows = snapshot == null ? List.of() : snapshot.fillups;
         dashboard.update(snapshot == null ? null : snapshot.statistics, rows, units, currency);
         fillups.update(rows, units, currency);
+        prices.update(rows, units, currency);
+        vehicles.refreshHeaders();
+        vehicles.setRows(carRows);
+        stations.setRows(stationRows);
+        alerts.update(alertRows, units);
+        tabs.setTitleAt(5, alertRows.isEmpty() ? t("Alerts") : String.format(t("Alerts (%d)"), alertRows.size()));
     }
 
     private void setStatus(String text, boolean error) {
@@ -496,14 +566,10 @@ public final class MainWindow extends JFrame {
         DetailsDialog.Result result = DetailsDialog.show(this, fill, config.units(), snapshot.currency);
         if (result == DetailsDialog.Result.DELETE) {
             confirmDelete(fill);
+        } else if (result == DetailsDialog.Result.EDIT) {
+            editFill(fill);
         } else if (result == DetailsDialog.Result.FILTER_VEHICLE) {
-            vehicle.setSelectedItem(new Choice(fill.text("car_id"), fill.text("car_name")));
-            if (!new Choice(fill.text("car_id"), "").equals(vehicle.getSelectedItem())) {
-                updatingVehicles = true;
-                vehicle.addItem(new Choice(fill.text("car_id"), fill.text("car_name")));
-                updatingVehicles = false;
-                vehicle.setSelectedItem(new Choice(fill.text("car_id"), ""));
-            }
+            selectVehicle(fill.text("car_id"), fill.text("car_name"));
             tabs.setSelectedIndex(0);
         }
     }
@@ -537,6 +603,323 @@ public final class MainWindow extends JFrame {
                     setStatus(message, true);
                     JOptionPane.showMessageDialog(MainWindow.this, message, t("Delete fill-up"), JOptionPane.ERROR_MESSAGE);
                     refresh();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    // ----- Period -----
+
+    /** From/to (YYYY-MM-DD or null) for a period choice. */
+    private String[] range(String choice) {
+        LocalDate today = LocalDate.now();
+        switch (choice) {
+            case "year":
+                return new String[] {today.withDayOfYear(1).toString(), today.toString()};
+            case "custom":
+                String from = config.get("period_from", "");
+                String to = config.get("period_to", "");
+                return new String[] {from.isEmpty() ? null : from, to.isEmpty() ? null : to};
+            default:
+                int days;
+                try {
+                    days = Integer.parseInt(choice);
+                } catch (NumberFormatException ex) {
+                    days = 0;
+                }
+                return new String[] {days > 0 ? today.minusDays(days).toString() : null, null};
+        }
+    }
+
+    private String customLabel() {
+        String from = config.get("period_from", "");
+        String to = config.get("period_to", "");
+        if (from.isEmpty() && to.isEmpty()) return t("Custom range…");
+        return Fmt.date(parseDate(from)) + " – " + Fmt.date(parseDate(to));
+    }
+
+    private static LocalDate parseDate(String s) {
+        try {
+            return s == null || s.isEmpty() ? null : LocalDate.parse(s);
+        } catch (java.time.format.DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    /** Asks for the custom range; returns false when cancelled. */
+    private boolean chooseCustomRange() {
+        FilterDialogs.Range r = FilterDialogs.customRange(this, parseDate(config.get("period_from", "")), parseDate(config.get("period_to", "")));
+        if (r == null) return false;
+        config.put("period_from", r.from.toString());
+        config.put("period_to", r.to.toString());
+        updatingPeriod = true;
+        int index = period.getItemCount() - 1;
+        period.removeItemAt(index);
+        period.addItem(new Choice("custom", customLabel()));
+        period.setSelectedIndex(index);
+        period.setMaximumSize(period.getPreferredSize());
+        updatingPeriod = false;
+        return true;
+    }
+
+    private void setPeriod(String value) {
+        updatingPeriod = true;
+        period.setSelectedItem(new Choice(value, ""));
+        updatingPeriod = false;
+    }
+
+    /** A short description of the current filters, for messages. */
+    private String filterSummary() {
+        Choice p = (Choice) period.getSelectedItem();
+        Choice v = (Choice) vehicle.getSelectedItem();
+        return (p == null ? t("Lifetime") : p.label) + ", " + (v == null ? t("All vehicles") : v.label);
+    }
+
+    // ----- Vehicles, stations, alerts -----
+
+    private RecordsPanel vehiclesPanel() {
+        RecordsPanel panel = new RecordsPanel(t("Vehicles"), t("Tank capacities and vehicles in your garage."));
+        panel.column(t("Name"), String.class, r -> r.text("name"));
+        panel.column(t("Details"), String.class, MainWindow::vehicleSummary);
+        panel.column(t("Type"), String.class, r -> DirectoryDialogs.label(DirectoryDialogs.VEHICLE_TYPES, r.text("vehicle_type")));
+        panel.column(t("Fuel type"), String.class, r -> DirectoryDialogs.label(DirectoryDialogs.FUEL_TYPES, r.text("fuel_type")));
+        panel.column(() -> t("Tank capacity") + " (" + config.units().volume + ")", Double.class, r -> config.units().volume(r.number("tank_capacity_liters")));
+        panel.column(t("Economy metering"), String.class, r -> "1".equals(r.text("fuel_metering")) ? t("Yes") : "");
+        panel.column(t("Fill-ups"), Integer.class, r -> r.number("fill_count") == null ? null : r.number("fill_count").intValue());
+        panel.rowAction(t("Edit…"), this::editVehicle);
+        panel.rowAction(t("Show fill-ups"), r -> {
+            selectVehicle(r.id(), r.text("name"));
+            tabs.setSelectedIndex(1);
+        });
+        panel.action(t("Add vehicle…"), () -> editVehicle(null));
+        return panel;
+    }
+
+    static String vehicleSummary(Row r) {
+        String model = String.join(" ", r.text("make"), r.text("model"), r.text("model_year")).trim().replaceAll("\\s+", " ");
+        List<String> parts = new java.util.ArrayList<>();
+        for (String part : new String[] {model, r.text("engine"), r.text("registration")}) if (!part.isEmpty()) parts.add(part);
+        return String.join(" · ", parts);
+    }
+
+    private RecordsPanel stationsPanel() {
+        RecordsPanel panel = new RecordsPanel(t("Stations"), t("Save the stations where you refuel."));
+        panel.column(t("Name"), String.class, r -> r.text("name"));
+        panel.column(t("Location"), String.class, r -> r.text("location"));
+        panel.column(t("Fill-ups"), Integer.class, r -> r.number("fill_count") == null ? null : r.number("fill_count").intValue());
+        panel.rowAction(t("Edit…"), this::editStation);
+        panel.action(t("Add station…"), () -> editStation(null));
+        return panel;
+    }
+
+    private void selectVehicle(String id, String name) {
+        vehicle.setSelectedItem(new Choice(id, name));
+        if (!new Choice(id, "").equals(vehicle.getSelectedItem())) {
+            updatingVehicles = true;
+            vehicle.addItem(new Choice(id, name));
+            updatingVehicles = false;
+            vehicle.setSelectedItem(new Choice(id, ""));
+        }
+    }
+
+    /** Loads vehicles and stations for their tabs. Older servers get a message instead. */
+    private void loadDirectory() {
+        ApiClient api = client;
+        int conn = connection;
+        new SwingWorker<List<List<Row>>, Void>() {
+            @Override
+            protected List<List<Row>> doInBackground() throws Exception {
+                return List.of(api.cars(), api.stations());
+            }
+
+            @Override
+            protected void done() {
+                if (conn != connection) return;
+                try {
+                    List<List<Row>> result = get();
+                    carRows = result.get(0);
+                    stationRows = result.get(1);
+                    vehicles.setMessage(carRows.isEmpty() ? t("Your garage is empty. Add your first vehicle and its tank capacity.") : "", false);
+                    stations.setMessage(stationRows.isEmpty() ? t("No stations saved. Add a station to select it when you log a fill-up.") : "", false);
+                    render();
+                } catch (ExecutionException ex) {
+                    vehicles.setMessage(ex.getCause().getMessage(), true);
+                    stations.setMessage(ex.getCause().getMessage(), true);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    private void loadAlerts() {
+        ApiClient api = client;
+        int conn = connection;
+        new SwingWorker<List<Row>, Void>() {
+            @Override
+            protected List<Row> doInBackground() throws Exception {
+                return api.alerts();
+            }
+
+            @Override
+            protected void done() {
+                if (conn != connection) return;
+                try {
+                    alertRows = get();
+                    render();
+                } catch (ExecutionException ex) {
+                    alerts.setMessage(ex.getCause().getMessage(), true);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    private void editVehicle(Row car) {
+        if (client == null) return;
+        if (DirectoryDialogs.vehicle(this, client, config.units(), car)) {
+            setStatus(t("Vehicle saved."), false);
+            loadVehicles();
+            refresh();
+        }
+    }
+
+    private void editStation(Row station) {
+        if (client == null) return;
+        if (DirectoryDialogs.station(this, client, station)) {
+            setStatus(t("Station saved."), false);
+            refresh();
+        }
+    }
+
+    private void editFill(Row fill) {
+        if (client == null) return;
+        if (AddFillDialog.show(this, client, config.units(), fill)) {
+            setStatus(t("Fill-up saved."), false);
+            refresh();
+        }
+    }
+
+    /** Opens the fill-up behind an alert, loading it if the current filters hide it. */
+    private void editAlertFill(Row alert) {
+        if (client == null) return;
+        String id = alert.text("fill_id");
+        if (snapshot != null) {
+            for (Row f : snapshot.fillups) {
+                if (f.id().equals(id)) {
+                    editFill(f);
+                    return;
+                }
+            }
+        }
+        ApiClient api = client;
+        String carId = alert.text("car_id");
+        background(t("Loading…"), () -> api.snapshot(null, null, carId), loaded -> {
+            for (Row f : loaded.fillups) {
+                if (f.id().equals(id)) {
+                    editFill(f);
+                    return;
+                }
+            }
+            setStatus(t("This record could not be found."), true);
+        });
+    }
+
+    private void reviewAlert(Row alert, String action) {
+        if (client == null) return;
+        if (action.equals("apply")) {
+            String question = String.format(t("Set the tank level before this fill-up to %s%% and recalculate later intervals?"),
+                Fmt.number(alert.number("suggested_percent"), 2));
+            if (JOptionPane.showConfirmDialog(this, question, t("Apply estimate"), JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        }
+        ApiClient api = client;
+        background(t("Saving…"), () -> {
+            api.reviewAlert(alert.text("fill_id"), action, alert.text("fingerprint"));
+            return null;
+        }, ignored -> {
+            setStatus(t("Review saved."), false);
+            refresh();
+        });
+    }
+
+    private void recalculateAlerts() {
+        if (client == null) return;
+        ApiClient api = client;
+        background(t("Saving…"), () -> {
+            api.recalculateAlerts();
+            return null;
+        }, ignored -> {
+            setStatus(t("Alerts recalculated."), false);
+            tabs.setSelectedIndex(5);
+            refresh();
+        });
+    }
+
+    // ----- Account -----
+
+    private void openPreferences() {
+        if (client == null) return;
+        ApiClient api = client;
+        background(t("Loading…"), api::settings, settings -> {
+            if (AccountDialogs.preferences(this, api, settings, carRows, stationRows)) setStatus(t("Preferences saved."), false);
+        });
+    }
+
+    private void currentTokenRevoked() {
+        config.deleteToken();
+        connect(false);
+        JOptionPane.showMessageDialog(this, t("The token this app used was revoked. Connect again with another token."),
+            t("API tokens"), JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void exportFillups() {
+        if (client == null) return;
+        FilterDialogs.Export choice = FilterDialogs.export(this, config, filterSummary());
+        if (choice == null) return;
+        Choice p = (Choice) period.getSelectedItem();
+        Choice v = (Choice) vehicle.getSelectedItem();
+        String[] r = range(p == null ? "0" : p.value);
+        String lang = I18n.locale().getLanguage().equals("pl") ? "pl" : "en";
+        ApiClient api = client;
+        background(t("Exporting…"), () -> {
+            ApiClient.Download download = api.export(choice.format, r[0], r[1], v == null ? "" : v.value, choice.sort, lang);
+            java.nio.file.Files.write(choice.file.toPath(), download.data);
+            return choice.file;
+        }, file -> setStatus(String.format(t("Saved %s"), file.getAbsolutePath()), false));
+    }
+
+    /** A background task that may throw. */
+    private interface Task<T> {
+        T run() throws Exception;
+    }
+
+    /** Runs {@code task} off the event thread with the busy indicator, then {@code done} on success; errors go to a dialog. */
+    private <T> void background(String label, Task<T> task, java.util.function.Consumer<T> done) {
+        int conn = connection;
+        busy.setVisible(true);
+        setStatus(label, false);
+        new SwingWorker<T, Void>() {
+            @Override
+            protected T doInBackground() throws Exception {
+                return task.run();
+            }
+
+            @Override
+            protected void done() {
+                busy.setVisible(false);
+                if (conn != connection) return;
+                try {
+                    T value = get();
+                    setStatus(" ", false);
+                    done.accept(value);
+                } catch (ExecutionException ex) {
+                    String message = ex.getCause() instanceof ApiClient.ApiException || ex.getCause() instanceof java.io.IOException
+                        ? ex.getCause().getMessage() : String.valueOf(ex.getCause());
+                    setStatus(message, true);
+                    JOptionPane.showMessageDialog(MainWindow.this, message, "Fuel Log", JOptionPane.ERROR_MESSAGE);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 }

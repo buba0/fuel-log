@@ -33,7 +33,7 @@ import java.util.concurrent.ExecutionException;
 import static fuellog.I18n.t;
 
 /**
- * New fill-up form. Loads vehicles, stations and defaults from {@code resource=fill-form}, converts the
+ * New or edited fill-up form. Loads vehicles, stations and defaults from {@code resource=fill-form}, converts the
  * display units back to km/L before posting, and never retries automatically.
  */
 final class AddFillDialog {
@@ -42,16 +42,29 @@ final class AddFillDialog {
 
     /** Returns true when a fill-up was created. */
     static boolean show(Window owner, ApiClient api, Units units) {
-        return new State(owner, api, units).run();
+        return show(owner, api, units, null);
+    }
+
+    /** Edits {@code existing} (a fill-up row from the snapshot), or creates a new one when it is null. Returns true when saved. */
+    static boolean show(Window owner, ApiClient api, Units units, Row existing) {
+        return new State(owner, api, units, existing).run();
     }
 
     private static final class State {
         final Window owner;
         final ApiClient api;
         final Units units;
+        /** The fill-up being edited, or null for a new one. */
+        final Row existing;
         final JDialog dialog;
         boolean created;
         List<Row> cars = List.of();
+        java.util.Map<String, List<ApiClient.Reading>> history = java.util.Map.of();
+        /** True while the odometer field holds an estimate rather than a reading. */
+        boolean estimated;
+        boolean settingOdometer;
+        final JButton estimate = new JButton(t("Estimate"));
+        final JLabel estimateNote = new JLabel(" ");
         String currency = "";
 
         final JComboBox<MainWindow.Choice> car = new JComboBox<>();
@@ -70,11 +83,12 @@ final class AddFillDialog {
         final JButton save = new JButton(t("Save"));
         final JButton cancel = new JButton(t("Cancel"));
 
-        State(Window owner, ApiClient api, Units units) {
+        State(Window owner, ApiClient api, Units units, Row existing) {
             this.owner = owner;
             this.api = api;
             this.units = units;
-            dialog = new JDialog(owner, t("New fill-up"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+            this.existing = existing;
+            dialog = new JDialog(owner, existing == null ? t("New fill-up") : t("Edit fill-up"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
 
             date.setEditor(new JSpinner.DateEditor(date, "yyyy-MM-dd"));
             tank.setMajorTickSpacing(25);
@@ -93,7 +107,13 @@ final class AddFillDialog {
             form.add(t("Total paid:"), total);
             form.full(Form.note(t("Enter zero price for gifted fuel. Fuel economy is calculated from consecutive fill-ups."), 340));
             form.heading(t("Odometer and tank"));
-            form.add(t("Odometer") + " (" + units.distance + "):", odometer);
+            JPanel odometerRow = new JPanel(new BorderLayout(6, 0));
+            odometerRow.add(odometer, BorderLayout.CENTER);
+            odometerRow.add(estimate, BorderLayout.EAST);
+            estimate.setToolTipText(t("Uses previous distance per day. Check the estimate before saving."));
+            JLabel odometerLabel = form.add(t("Odometer") + " (" + units.distance + "):", odometerRow);
+            odometerLabel.setLabelFor(odometer);
+            form.full(estimateNote);
             form.add(t("Fuel before filling:"), tank);
             form.full(tankLabel);
             reportedLabel = form.add(t("Vehicle-reported economy") + " (" + units.economy + "):", reported);
@@ -123,6 +143,7 @@ final class AddFillDialog {
 
             cancel.addActionListener(e -> dialog.dispose());
             save.addActionListener(e -> save());
+            estimate.addActionListener(e -> estimateOdometer());
             car.addActionListener(e -> updateDerived());
             tank.addChangeListener(e -> updateDerived());
             DocumentListener listener = new DocumentListener() {
@@ -144,6 +165,30 @@ final class AddFillDialog {
             amount.getDocument().addDocumentListener(listener);
             price.getDocument().addDocumentListener(listener);
             odometer.getDocument().addDocumentListener(listener);
+            // Typing a reading replaces an estimate.
+            odometer.getDocument().addDocumentListener(new DocumentListener() {
+                private void changed() {
+                    if (!settingOdometer && estimated) {
+                        estimated = false;
+                        estimateNote.setText(" ");
+                    }
+                }
+
+                @Override
+                public void insertUpdate(DocumentEvent e) {
+                    changed();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent e) {
+                    changed();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent e) {
+                    changed();
+                }
+            });
         }
 
         boolean run() {
@@ -169,6 +214,7 @@ final class AddFillDialog {
                         ApiClient.FillForm form = get();
                         cars = form.cars;
                         currency = form.currency;
+                        history = form.history;
                         for (Row c : form.cars) car.addItem(new MainWindow.Choice(c.id(), c.text("name")));
                         for (Row s : form.stations) {
                             String loc = s.text("location");
@@ -179,9 +225,10 @@ final class AddFillDialog {
                         Double p = units.price(form.defaults.number("price"));
                         if (p != null) price.setText(Fmt.number(p, 3));
                         priceLabel.setText(t("Price per unit") + " (" + currency + "/" + units.volume + "):");
+                        if (existing != null) prefill();
                         if (form.cars.isEmpty() || form.stations.isEmpty()) {
                             setBusy(false, null);
-                            showMessage(t("Add a vehicle and a fuel station in the web app first, then reopen this form."), true);
+                            showMessage(t("Add a vehicle and a station first (Vehicles and Stations tabs), then reopen this form."), true);
                             save.setEnabled(false);
                             return;
                         }
@@ -198,6 +245,61 @@ final class AddFillDialog {
                     dialog.pack();
                 }
             }.execute();
+        }
+
+        /** Field text right after prefill, so untouched fields send their exact stored value. */
+        final java.util.Map<JTextField, String> originalText = new java.util.HashMap<>();
+
+        /** The canonical stored value when the field was not edited, otherwise the converted input. */
+        String canonical(JTextField field, String storedKey, double converted) {
+            if (existing != null && field.getText().equals(originalText.get(field))) {
+                Double stored = existing.number(storedKey);
+                if (stored != null) return Fmt.api(stored);
+            }
+            return Fmt.api(converted);
+        }
+
+        /** Fills the form from the fill-up being edited, converting to display units. */
+        void prefill() {
+            car.setSelectedItem(new MainWindow.Choice(existing.text("car_id"), ""));
+            station.setSelectedItem(new MainWindow.Choice(existing.text("station_id"), ""));
+            LocalDate day = existing.date();
+            if (day != null) date.setValue(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant()));
+            Double v = units.volume(existing.number("liters"));
+            if (v != null) amount.setText(Fmt.plain(v));
+            Double p = units.price(existing.number("price_per_liter"));
+            if (p != null) price.setText(Fmt.plain(p));
+            Double o = units.distance(existing.number("odometer_km"));
+            settingOdometer = true;
+            if (o != null) odometer.setText(Fmt.plain(o));
+            settingOdometer = false;
+            estimated = "1".equals(existing.text("estimated_odometer"));
+            if (estimated) estimateNote.setText(t("The odometer reading was estimated."));
+            Double percent = existing.number("tank_before_percent");
+            if (percent != null) tank.setValue((int) Math.round(percent));
+            Double r = existing.number("reported_consumption");
+            if (r != null) {
+                Double shown = units.economy(r);
+                if (shown != null) reported.setText(Fmt.plain(shown));
+            }
+            for (JTextField f : new JTextField[] {amount, price, odometer, reported}) originalText.put(f, f.getText());
+        }
+
+        /** Estimates the odometer from earlier readings of the selected vehicle, like the web form. */
+        void estimateOdometer() {
+            MainWindow.Choice c = (MainWindow.Choice) car.getSelectedItem();
+            LocalDate day = ((Date) date.getValue()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            Double km = c == null ? null : ApiClient.estimateOdometer(history.get(c.value), day);
+            if (km == null) {
+                estimateNote.setText(t("At least two earlier fill-ups on different days are needed."));
+                return;
+            }
+            settingOdometer = true;
+            odometer.setText(Fmt.plain(units.distance(km), 1));
+            settingOdometer = false;
+            estimated = true;
+            estimateNote.setText(t("Estimated from previous distance per day. Check it before saving."));
+            odometer.requestFocusInWindow();
         }
 
         Row selectedCar() {
@@ -225,7 +327,7 @@ final class AddFillDialog {
         }
 
         void setBusy(boolean busy, String text) {
-            for (JComponent c : new JComponent[] {car, station, date, amount, price, odometer, tank, reported, save}) c.setEnabled(!busy);
+            for (JComponent c : new JComponent[] {car, station, date, amount, price, odometer, estimate, tank, reported, save}) c.setEnabled(!busy);
             if (text != null) showMessage(text, false);
         }
 
@@ -264,10 +366,14 @@ final class AddFillDialog {
             body.put("car_id", c.value);
             body.put("station_id", s.value);
             body.put("filled_at", day.toString());
-            body.put("volume", Fmt.api(units.volumeToLiters(a)));
-            body.put("price", Fmt.api(units.priceToPerLiter(p)));
-            body.put("odometer", Fmt.api(units.distanceToKm(o)));
-            body.put("tank_level", Integer.toString(tank.getValue()));
+            body.put("volume", canonical(amount, "liters", units.volumeToLiters(a)));
+            body.put("price", canonical(price, "price_per_liter", units.priceToPerLiter(p)));
+            body.put("odometer", canonical(odometer, "odometer_km", units.distanceToKm(o)));
+            Double originalPercent = existing == null ? null : existing.number("tank_before_percent");
+            // Keep a fractional level (for example from an applied estimate) unless the slider was moved.
+            boolean keepPercent = originalPercent != null && Math.round(originalPercent) == tank.getValue();
+            body.put("tank_level", keepPercent ? Fmt.api(originalPercent) : Integer.toString(tank.getValue()));
+            body.put("estimated_odometer", estimated ? "1" : "0");
             if (reported.isVisible() && !reported.getText().isBlank()) {
                 Double r = Fmt.parse(reported.getText());
                 if (r == null || r <= 0) {
@@ -275,14 +381,16 @@ final class AddFillDialog {
                     reported.requestFocusInWindow();
                     return;
                 }
-                body.put("reported_consumption", Fmt.api(units.economyToLitersPer100Km(r)));
+                body.put("reported_consumption", canonical(reported, "reported_consumption", units.economyToLitersPer100Km(r)));
             }
             setBusy(true, t("Saving…"));
             cancel.setEnabled(false);
             new SwingWorker<String, Void>() {
                 @Override
                 protected String doInBackground() throws Exception {
-                    return api.createFill(body);
+                    if (existing == null) return api.createFill(body);
+                    api.updateFill(existing.id(), body);
+                    return existing.id();
                 }
 
                 @Override
@@ -297,7 +405,7 @@ final class AddFillDialog {
                         Throwable cause = ex.getCause();
                         showMessage(cause.getMessage(), true);
                         if (cause instanceof ApiClient.ApiException && ((ApiClient.ApiException) cause).uncertain) {
-                            JOptionPane.showMessageDialog(dialog, cause.getMessage(), t("New fill-up"), JOptionPane.WARNING_MESSAGE);
+                            JOptionPane.showMessageDialog(dialog, cause.getMessage(), dialog.getTitle(), JOptionPane.WARNING_MESSAGE);
                         }
                         dialog.pack();
                     } catch (InterruptedException ex) {

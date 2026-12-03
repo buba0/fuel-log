@@ -75,6 +75,20 @@ public final class Fmt {
         }
     }
 
+    /** Editable number for input fields: locale decimal separator, no grouping, up to {@code maxFraction} decimals. */
+    public static String plain(Double value, int maxFraction) {
+        if (value == null) return "";
+        NumberFormat f = NumberFormat.getNumberInstance(I18n.locale());
+        f.setGroupingUsed(false);
+        f.setMinimumFractionDigits(0);
+        f.setMaximumFractionDigits(maxFraction);
+        return f.format(value);
+    }
+
+    public static String plain(Double value) {
+        return plain(value, 6);
+    }
+
     /** Plain machine format for API payloads: no grouping, dot decimal, up to 7 decimals. */
     public static String api(double value) {
         NumberFormat f = NumberFormat.getNumberInstance(java.util.Locale.ROOT);

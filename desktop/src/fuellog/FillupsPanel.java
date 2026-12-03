@@ -33,7 +33,7 @@ import java.util.function.Consumer;
 
 import static fuellog.I18n.t;
 
-/** Searchable, sortable table of fill-ups with details and delete actions. */
+/** Searchable, sortable table of fill-ups with details, edit, delete and export actions. */
 public final class FillupsPanel extends JPanel {
     private final Model model = new Model();
     private final JTable table = new JTable(model);
@@ -41,7 +41,9 @@ public final class FillupsPanel extends JPanel {
     private final JTextField search = new JTextField(22);
     private final JLabel count = new JLabel();
     private final JButton details = new JButton(t("Details…"));
+    private final JButton edit = new JButton(t("Edit…"));
     private final JButton delete = new JButton(t("Delete…"));
+    private final JButton export = new JButton(t("Export…"));
     private final Consumer<Row> onDetails;
     private final Consumer<Row> onDelete;
 
@@ -101,7 +103,7 @@ public final class FillupsPanel extends JPanel {
         }
     }
 
-    public FillupsPanel(Consumer<Row> onDetails, Consumer<Row> onDelete) {
+    public FillupsPanel(Consumer<Row> onDetails, Consumer<Row> onEdit, Consumer<Row> onDelete, Runnable onExport) {
         super(new BorderLayout(0, 8));
         this.onDetails = onDetails;
         this.onDelete = onDelete;
@@ -119,7 +121,10 @@ public final class FillupsPanel extends JPanel {
         top.add(searchPanel, BorderLayout.WEST);
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         actions.add(details);
+        actions.add(edit);
         actions.add(delete);
+        actions.add(javax.swing.Box.createHorizontalStrut(12));
+        actions.add(export);
         top.add(actions, BorderLayout.EAST);
         add(top, BorderLayout.NORTH);
 
@@ -172,6 +177,19 @@ public final class FillupsPanel extends JPanel {
         add(new JScrollPane(table), BorderLayout.CENTER);
 
         details.addActionListener(e -> openSelected());
+        edit.addActionListener(e -> {
+            Row r = selected();
+            if (r != null) onEdit.accept(r);
+        });
+        export.addActionListener(e -> onExport.run());
+        table.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0), "edit");
+        table.getActionMap().put("edit", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                Row r = selected();
+                if (r != null) onEdit.accept(r);
+            }
+        });
         delete.addActionListener(e -> {
             Row r = selected();
             if (r != null) onDelete.accept(r);
@@ -280,6 +298,7 @@ public final class FillupsPanel extends JPanel {
     private void updateButtons() {
         boolean has = selected() != null;
         details.setEnabled(has);
+        edit.setEnabled(has);
         delete.setEnabled(has);
     }
 }

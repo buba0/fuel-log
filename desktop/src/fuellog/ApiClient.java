@@ -51,19 +51,52 @@ public final class ApiClient {
         }
     }
 
+    /** One earlier odometer reading of a vehicle. */
+    public static final class Reading {
+        public final java.time.LocalDate date;
+        public final double km;
+
+        Reading(java.time.LocalDate date, double km) {
+            this.date = date;
+            this.km = km;
+        }
+    }
+
     /** Data returned by {@code GET ?page=api&resource=fill-form}. */
     public static final class FillForm {
         public final List<Row> cars;
         public final List<Row> stations;
         public final Row defaults;
         public final String currency;
+        /** Odometer readings by vehicle ID, oldest first (empty for older servers). */
+        public final Map<String, List<Reading>> history;
 
-        FillForm(List<Row> cars, List<Row> stations, Row defaults, String currency) {
+        FillForm(List<Row> cars, List<Row> stations, Row defaults, String currency, Map<String, List<Reading>> history) {
             this.cars = cars;
             this.stations = stations;
             this.defaults = defaults;
             this.currency = currency;
+            this.history = history;
         }
+    }
+
+    /**
+     * Estimates today's odometer like the web form: the average distance per day between the first and
+     * last earlier reading, extended to {@code date}. Returns null with fewer than two readings on
+     * different days before {@code date}.
+     */
+    public static Double estimateOdometer(List<Reading> readings, java.time.LocalDate date) {
+        List<Reading> earlier = new ArrayList<>();
+        if (readings != null) {
+            for (Reading r : readings) if (r.date.isBefore(date)) earlier.add(r);
+        }
+        if (earlier.size() < 2) return null;
+        Reading first = earlier.get(0);
+        Reading last = earlier.get(earlier.size() - 1);
+        long span = java.time.temporal.ChronoUnit.DAYS.between(first.date, last.date);
+        if (span <= 0) return null;
+        double daily = (last.km - first.km) / span;
+        return last.km + daily * java.time.temporal.ChronoUnit.DAYS.between(last.date, date);
     }
 
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
@@ -122,10 +155,16 @@ public final class ApiClient {
 
     /** Statistics and fill-ups, optionally limited to {@code from} (YYYY-MM-DD) and one vehicle. */
     public Snapshot snapshot(String from, String carId) throws ApiException {
+        return snapshot(from, null, carId);
+    }
+
+    /** Statistics and fill-ups limited to an inclusive date range (either end may be null) and one vehicle. */
+    public Snapshot snapshot(String from, String to, String carId) throws ApiException {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("page", "api");
         query.put("format", "json");
         if (from != null && !from.isEmpty()) query.put("from", from);
+        if (to != null && !to.isEmpty()) query.put("to", to);
         if (carId != null && !carId.isEmpty()) query.put("car_id", carId);
         Map<String, Object> object = send("GET", uri(false, query), null);
         Object rows = object.get("fillups");
@@ -146,7 +185,192 @@ public final class ApiClient {
         if (!(cars instanceof List) || !(stations instanceof List)) {
             throw new ApiException(t("Update the server to support native fill-up entry."), 200, false);
         }
-        return new FillForm(rows((List<?>) cars), rows((List<?>) stations), Row.of(object.get("defaults")), Row.of(object).text("currency"));
+        return new FillForm(rows((List<?>) cars), rows((List<?>) stations), Row.of(object.get("defaults")), Row.of(object).text("currency"),
+            history(object.get("history")));
+    }
+
+    /** Odometer history per vehicle ID, oldest first; empty for servers that do not send it. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, List<Reading>> history(Object value) {
+        Map<String, List<Reading>> out = new LinkedHashMap<>();
+        if (!(value instanceof Map)) return out;
+        for (Map.Entry<String, Object> e : ((Map<String, Object>) value).entrySet()) {
+            if (!(e.getValue() instanceof List)) continue;
+            List<Reading> readings = new ArrayList<>();
+            for (Object o : (List<?>) e.getValue()) {
+                Row r = Row.of(o);
+                java.time.LocalDate date;
+                try {
+                    date = java.time.LocalDate.parse(r.text("date"));
+                } catch (java.time.format.DateTimeParseException ex) {
+                    continue;
+                }
+                Double km = r.number("km");
+                if (km != null) readings.add(new Reading(date, km));
+            }
+            out.put(e.getKey(), readings);
+        }
+        return out;
+    }
+
+    /** Updates an existing fill-up with the same fields as {@link #createFill}. */
+    public void updateFill(String id, Map<String, String> body) throws ApiException {
+        write("PUT", "fillups", id, body);
+    }
+
+    public List<Row> cars() throws ApiException {
+        return list("cars");
+    }
+
+    public List<Row> stations() throws ApiException {
+        return list("stations");
+    }
+
+    /** Creates (id null) or updates a vehicle. Capacity is in litres. Returns the vehicle ID. */
+    public String saveCar(String id, Map<String, Object> body) throws ApiException {
+        return Row.of(write(id == null ? "POST" : "PUT", "cars", id, body)).id();
+    }
+
+    /** Creates (id null) or updates a station. Returns the station ID. */
+    public String saveStation(String id, Map<String, Object> body) throws ApiException {
+        return Row.of(write(id == null ? "POST" : "PUT", "stations", id, body)).id();
+    }
+
+    /** Account preferences used by the web app (units, currency, defaults, language, theme). */
+    public Row settings() throws ApiException {
+        Map<String, Object> object = get("settings", Map.of());
+        if (!object.containsKey("preset")) throw outdated();
+        return Row.of(object);
+    }
+
+    /** Saves all preferences at once; returns the stored values. */
+    public Row saveSettings(Map<String, Object> body) throws ApiException {
+        return Row.of(write("PUT", "settings", null, body));
+    }
+
+    /** Personal tokens ({@code tokens}), plus {@code legacy}/{@code legacy_current} for an old account token. */
+    public Row tokens() throws ApiException {
+        Map<String, Object> object = get("tokens", Map.of());
+        if (!(object.get("tokens") instanceof List)) throw outdated();
+        return Row.of(object);
+    }
+
+    /** Creates a personal token and returns it; it cannot be read again later. */
+    public String createToken(String name) throws ApiException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+        String token = Row.of(write("POST", "tokens", null, body)).text("token");
+        if (token.isEmpty()) throw new ApiException(t("The server did not return Fuel Log API data."), 201, true);
+        return token;
+    }
+
+    /** Revokes a token by ID, or the old account token with {@code "legacy"}. */
+    public void revokeToken(String id) throws ApiException {
+        write("DELETE", "tokens", id, null);
+    }
+
+    /** Active fuel-economy alerts. */
+    public List<Row> alerts() throws ApiException {
+        return list("alerts");
+    }
+
+    /** {@code action} is "dismiss" or "apply"; the fingerprint comes from {@link #alerts()}. */
+    public void reviewAlert(String fillId, String action, String fingerprint) throws ApiException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("action", action);
+        body.put("fingerprint", fingerprint);
+        write("POST", "alerts", fillId, body);
+    }
+
+    /** Shows all dismissed alerts again. */
+    public void recalculateAlerts() throws ApiException {
+        write("POST", "recalculate", null, null);
+    }
+
+    /** A downloaded export file. */
+    public static final class Download {
+        public final byte[] data;
+        public final String filename;
+
+        Download(byte[] data, String filename) {
+            this.data = data;
+            this.filename = filename;
+        }
+    }
+
+    /**
+     * Downloads fill-ups as csv, xlsx, txt, docx or json, in the account's display units, using the
+     * same filters as the web history page. {@code lang} chooses the column headings (en or pl).
+     */
+    public Download export(String format, String from, String to, String carId, String sort, String lang) throws ApiException {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("page", "api");
+        query.put("resource", "export");
+        query.put("format", format);
+        if (from != null && !from.isEmpty()) query.put("from", from);
+        if (to != null && !to.isEmpty()) query.put("to", to);
+        if (carId != null && !carId.isEmpty()) query.put("car_id", carId);
+        if (sort != null) query.put("sort", sort);
+        if (lang != null) query.put("lang", lang);
+        HttpRequest request = HttpRequest.newBuilder(uri(false, query)).timeout(TIMEOUT)
+            .header("Authorization", "Bearer " + token).GET().build();
+        HttpResponse<byte[]> response;
+        try {
+            response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+        } catch (IOException ex) {
+            throw new ApiException(t("Could not reach the server: ") + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()), 0, false);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(t("The request was cancelled."), 0, false);
+        }
+        String type = response.headers().firstValue("Content-Type").orElse("");
+        String disposition = response.headers().firstValue("Content-Disposition").orElse("");
+        if (response.statusCode() == 200 && disposition.contains("attachment")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"([^\"/\\\\]+)\"").matcher(disposition);
+            return new Download(response.body(), m.find() ? m.group(1) : "fuel-log-fillups." + format);
+        }
+        if (response.statusCode() == 200 && type.startsWith("application/json")) {
+            throw outdated();
+        }
+        String body = new String(response.body(), StandardCharsets.UTF_8);
+        // Older servers ignore resource=export and reject the format instead.
+        if (response.statusCode() == 400 && body.contains("Choose json or metrics.")) throw outdated();
+        // Errors come back as JSON; reuse the normal error mapping.
+        handle(response.statusCode(), body);
+        throw new ApiException(String.format(t("Server returned HTTP %d. Check the server address."), response.statusCode()), response.statusCode(), false);
+    }
+
+    private static ApiException outdated() {
+        return new ApiException(t("This feature needs a newer Fuel Log server. Update the server and try again."), 200, false);
+    }
+
+    private Map<String, Object> get(String resource, Map<String, String> extra) throws ApiException {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("page", "api");
+        query.put("resource", resource);
+        query.putAll(extra);
+        return send("GET", uri(false, query), null);
+    }
+
+    private List<Row> list(String resource) throws ApiException {
+        Object value = get(resource, Map.of()).get(resource);
+        if (!(value instanceof List)) throw outdated();
+        return rows((List<?>) value);
+    }
+
+    /** POST, PUT or DELETE to a resource (with an optional {@code id}); targets index.php like DELETE always has. */
+    private Map<String, Object> write(String method, String resource, String id, Map<String, ?> body) throws ApiException {
+        Map<String, String> query = new LinkedHashMap<>();
+        query.put("page", "api");
+        query.put("resource", resource);
+        if (id != null) query.put("id", id);
+        try {
+            return send(method, uri(true, query), body == null ? (method.equals("DELETE") ? null : "{}") : Json.write(body));
+        } catch (ApiException ex) {
+            // Old servers answer unknown resources with 404 "Unknown write resource." and PUT with 405.
+            if ((ex.status == 404 && ex.getMessage().equals(t("Unknown write resource."))) || ex.status == 405) throw outdated();
+            throw ex;
+        }
     }
 
     /** Creates a fill-up from canonical values (km, litres, price per litre) and returns its ID. */
@@ -229,6 +453,20 @@ public final class ApiClient {
         if (status >= 200 && status < 300 && object != null) {
             return object;
         }
+        handle(status, response.body());
+        throw new ApiException(String.format(t("Server returned HTTP %d. Check the server address."), status), status, false);
+    }
+
+    /** Throws the user-facing error for a failed response. */
+    @SuppressWarnings("unchecked")
+    private static void handle(int status, String body) throws ApiException {
+        Object parsed = null;
+        try {
+            parsed = Json.parse(body);
+        } catch (IllegalArgumentException ignored) {
+            // Non-JSON responses are reported by status below.
+        }
+        Map<String, Object> object = parsed instanceof Map ? (Map<String, Object>) parsed : null;
         if (status == 401) {
             throw new ApiException(t("Your API token was rejected. Update it in Connection settings."), status, false);
         }
@@ -242,7 +480,6 @@ public final class ApiClient {
         if (status >= 200 && status < 300) {
             throw new ApiException(t("The server did not return Fuel Log API data."), status, false);
         }
-        throw new ApiException(String.format(t("Server returned HTTP %d. Check the server address."), status), status, false);
     }
 
     private static List<Row> rows(List<?> list) {

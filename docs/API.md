@@ -2,7 +2,7 @@
 
 ## Create or revoke access
 
-In **Preferences → API access**, choose **Create API token** and copy the token when it is shown. Personal tokens grant read access and permission to create and delete fill-ups in the account. Grafana service tokens remain read-only. Fuel Log stores its SHA-256 hash. Give each token a name, such as a device or integration. Creating another token leaves existing tokens active. Revoke tokens individually using the button next to their name. Legacy tokens remain valid and appear as Existing API token.
+In **Preferences → API access**, choose **Create API token** and copy the token when it is shown. Personal tokens grant read access and permission to change data in the account (fill-ups, vehicles, stations, preferences, tokens and alerts). Grafana service tokens remain read-only. Fuel Log stores its SHA-256 hash. Give each token a name, such as a device or integration. Creating another token leaves existing tokens active. Revoke tokens individually using the button next to their name. Legacy tokens remain valid and appear as Existing API token.
 
 Send the token in the `Authorization: Bearer` header. Keep it in a protected secret store or file. A deployment administrator can configure a separate Grafana service token so revoking or replacing a personal token leaves the monitoring connection intact.
 
@@ -101,7 +101,7 @@ Monthly metrics have prefix `fuel_log_month_`: `total_liters`, `total_paid`, `di
 
 The monthly series cover complete months touched by the requested range, while aggregate and per-fill series follow the exact date range. Anomaly count uses full available vehicle history. Stations with identical names share the station label, so use distinct station names for unambiguous monitoring. Per-fill series grow with history size; size Prometheus retention accordingly.
 
-The JSON object contains `version`, `user`, `currency`, `units`, `statistics`, and `fillups`. Each fill-up includes its identifiers, date, recorded canonical measurements and calculated interval fields. Personal tokens can create fill-ups through the endpoint below; editing/deleting is not exposed. There is no pagination. Avoid placing bearer tokens in URLs. Responses are not cached by the app.
+The JSON object contains `version`, `user`, `currency`, `units`, `statistics`, and `fillups`. Each fill-up includes its identifiers, date, recorded canonical measurements and calculated interval fields. Personal tokens can also change data through the endpoints below. There is no pagination. Avoid placing bearer tokens in URLs. Responses are not cached by the app.
 
 Import [grafana-dashboard.json](grafana-dashboard.json). Select your Prometheus data source and adjust the job/account selectors. Monetary panel labels must match the monitored account's currency. A different currency setting does not convert historical spending.
 
@@ -116,3 +116,53 @@ The example dashboard uses `MONITORED_USERNAME` as a placeholder. Replace it wit
 ### Delete a fill-up
 
 `DELETE /index.php?page=api&resource=fillups&id=123` requires a personal bearer token. No request body is needed. Only records belonging to that account can be deleted. Success returns HTTP 200 with `{"deleted":123}`. Invalid IDs return 400; missing or other-account records return 404; service tokens return 403. Deletion is permanent. Subsequent statistics are calculated from the remaining records.
+
+### Edit a fill-up
+
+`PUT /index.php?page=api&resource=fillups&id=123` takes the same JSON body as `POST`, in the same canonical units, and replaces the stored values. Send every field, including `tank_level`; optional `estimated_odometer` (`1` or `0`, default `0`) marks an estimated odometer reading. Success returns HTTP 200 with `id`. Validation errors, including odometer readings that conflict with the vehicle's other fill-ups, return 422; missing or other-account records return 404.
+
+`GET /?page=api&resource=fill-form` also returns `history`: an object keyed by vehicle ID with each earlier fill-up's `date` and odometer `km`, oldest first, so clients can estimate the odometer from the average distance per day as the web form does.
+
+## Vehicles and stations
+
+| Request | Result |
+| --- | --- |
+| `GET /?page=api&resource=cars` | `{"cars": [...]}` with `id`, `name`, `tank_capacity_liters`, `vehicle_type`, `fuel_type`, `make`, `model`, `model_year`, `engine`, `registration`, `fuel_metering` and `fill_count` |
+| `POST /index.php?page=api&resource=cars` | Creates a vehicle; HTTP 201 with `id` |
+| `PUT /index.php?page=api&resource=cars&id=7` | Replaces a vehicle; HTTP 200 with `id` |
+| `GET /?page=api&resource=stations` | `{"stations": [...]}` with `id`, `name`, `location` and `fill_count` |
+| `POST /index.php?page=api&resource=stations` | Creates a station; HTTP 201 with `id` |
+| `PUT /index.php?page=api&resource=stations&id=3` | Replaces a station; HTTP 200 with `id` |
+
+Vehicle bodies use the web form's fields: `name` (required, up to 100 characters), `capacity` (litres, required), `vehicle_type` (`car`, `moped`, `motorcycle`, `truck`, `van` or `other`), `fuel_type` (`petrol`, `diesel`, `lpg`, `hybrid`, `electric` or `other`), optional `make`, `model`, `model_year`, `engine` and `registration`, and `fuel_metering` (`true` when the vehicle reports its own economy). Station bodies take `name` (required) and optional `location`. `PUT` replaces every field, so send the complete record; omitted text fields become empty. As in the web app, vehicles and stations cannot be deleted.
+
+## Preferences
+
+`GET /?page=api&resource=settings` returns `currency`, `language`, `theme`, `preset`, `units` (`distance`, `volume`, `economy`, `price` codes), `default_car_id`, `default_station_id`, and the available `presets` and `unit_options`.
+
+`PUT /index.php?page=api&resource=settings` saves all preferences at once and returns the stored values. Send `currency` (three letters), `language` (`en` or `pl`), `theme` (`system`, `light` or `dark`), `preset` (`metric`, `us`, `uk` or `custom`), the four unit codes when `preset` is `custom`, and `default_car_id` and `default_station_id` (empty for "use last fill-up"). These preferences affect the website and downloads; API values stay in canonical units.
+
+## Tokens
+
+| Request | Result |
+| --- | --- |
+| `GET /?page=api&resource=tokens` | `tokens` (each with `id`, `name`, `created_at` and `current`, true for the token making the request), plus `legacy` and `legacy_current` for an older account-level token |
+| `POST /index.php?page=api&resource=tokens` | Body `{"name": "Laptop"}`; HTTP 201 with `id` and the new `token`, which is shown only in this response |
+| `DELETE /index.php?page=api&resource=tokens&id=5` | Revokes a token (`id=legacy` revokes the older account token); 404 when it does not exist |
+
+A client can revoke the token it is using; later requests then return 401.
+
+## Fuel economy alerts
+
+`GET /?page=api&resource=alerts` returns the active (not dismissed) alerts shown in the web history: `fill_id`, `car_id`, `car_name`, `station_name`, `filled_at`, `previous_fill_id`, `current_economy` and `avg_economy` (L/100 km), `interval_days` and `avg_days`, `suspected_missing`, `suggested_percent` and `suggested_liters` (null when no tank level can be suggested), and a `fingerprint` of the vehicle's history.
+
+`POST /index.php?page=api&resource=alerts&id=FILL_ID` with `{"action": "dismiss" | "apply", "fingerprint": "..."}` dismisses the alert or applies the suggested tank level. If the vehicle's history changed since the alerts were read, the fingerprint no longer matches and the request returns 422; read the alerts again. `POST /index.php?page=api&resource=recalculate` (no body) shows all dismissed alerts again.
+
+## Download fill-ups
+
+`GET /?page=api&resource=export&format=csv` returns the same file as the web history's download menu. `format` is `csv`, `xlsx`, `txt`, `docx` or `json`. Optional `from`, `to`, `car_id` and `sort` (`date_desc`, `date_asc`, `distance_desc`, `economy_asc`, `economy_desc` or `paid_desc`) filter and order the rows, and `lang` (`en` or `pl`) chooses the column headings (default: the account language). Values use the account's display units and currency. Invalid formats or dates return 400.
+
+## Errors
+
+Write requests need a personal token (service tokens get 403) and, except `DELETE` and `recalculate`, a JSON object body with `Content-Type: application/json` (415 otherwise, 400 for invalid JSON). Unknown resources return 404 and unsupported methods 405 with an `Allow` header. Validation errors return 422 with an `error` message in English. Requests are never retried automatically by the bundled clients.
+

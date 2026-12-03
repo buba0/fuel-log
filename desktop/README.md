@@ -4,6 +4,8 @@ A native desktop client for a Fuel Log server, written in plain Java with Swing 
 
 Like the [iOS companion](../ios/README.md), it is a client for your existing server. It reads and writes your account through the [Fuel Log API](../docs/API.md) using a personal API token. It does not connect to MySQL directly.
 
+Since version 1.2.0 it covers everything the web app does: fill-ups (add, edit, delete, export), vehicles, stations, fuel prices, fuel economy alerts, account preferences and API tokens. These features need a server that includes the matching API (the same release as this app). With an older server the dashboard, fill-up list, adding and deleting still work, and the newer features show *This feature needs a newer Fuel Log server*.
+
 ![Dashboard](docs/dashboard.png)
 
 ## Contents
@@ -92,17 +94,19 @@ To replace a saved token, paste a new one in the same dialog. Leave the field em
 
 ### Filters (toolbar)
 
-- **Period**: Lifetime, Last 30, 90 or 365 days. This is sent to the server as `from=YYYY-MM-DD`, so all statistics are recalculated on the server exactly as on the web dashboard.
+- **Period**: Lifetime, Last 30, 90 or 365 days, This year, or **Custom…**, which asks for a start and end date. This is sent to the server as `from` and `to` (`YYYY-MM-DD`), so all statistics are recalculated on the server exactly as on the web dashboard.
 - **Vehicle**: All vehicles or one vehicle (`car_id`). The list comes from your account's vehicles.
 
-Both filters apply to the Dashboard and Fill-ups tabs. The selected period is remembered between runs.
+The filters apply to the Dashboard, Fill-ups and Fuel prices tabs and to exports. The selected period, including a custom range, is remembered between runs.
 
 ### Fill-ups tab
 
 - A sortable table: date, vehicle, station, fuel, price per unit, total, odometer, and calculated distance and economy. Click a column header to sort. Newest entries are first by default.
 - **Search** filters by vehicle or station name as you type.
 - **Details…** (or double-click, or Enter) opens the fill-up details: measurements, tank level before filling, vehicle-reported economy when recorded, and distance, economy and days since the previous fill-up.
-- From the details you can **Delete fill-up…** or **Show only this vehicle**, which sets the vehicle filter.
+- **Edit…** (or F2) opens the fill-up in the same form used to add one. Fields you do not touch are sent back exactly as stored, so switching display units cannot round them.
+- From the details you can **Edit…**, **Delete fill-up…** or **Show only this vehicle**, which sets the vehicle filter.
+- **Export…** (Ctrl+Shift+E) downloads the fill-ups shown now as CSV, Excel (.xlsx), Word (.docx), tab-separated text or JSON. The server builds the file, so it matches the web app's export, in the units and currency of your account preferences. Choose the order, then where to save it.
 - **Delete…** (or the Delete key) asks for confirmation, then permanently deletes the record on the server and reloads the statistics.
 
 ### Add fill-up
@@ -112,17 +116,41 @@ Both filters apply to the Dashboard and Fill-ups tabs. The selected period is re
 **Add fill-up…** (Ctrl+N) opens a form that loads your vehicles, stations and defaults from the server: your preferred or latest vehicle and station, and the latest price.
 
 - Fields: vehicle, station, date, fuel added, price per unit, odometer, fuel level before filling (0–100% slider), and vehicle-reported economy. The economy field appears only for vehicles that have fuel metering enabled.
+- **Estimate** fills in the odometer from the vehicle's earlier readings, using the same calculation as the web form, and marks the reading as estimated. Typing a reading yourself clears the mark.
 - The total is calculated as you type. The litres remaining before filling are shown from the vehicle's tank capacity.
 - Decimal commas and points are both accepted (`40,5` or `40.5`).
 - Enter a price of zero for gifted fuel.
 - Values are converted from your display units to km, litres and L/100 km before they are sent. The server recalculates the total and checks the odometer against your other fill-ups for that vehicle. If it rejects the entry, for example because of an odometer conflict, its message appears in the form and nothing is saved.
 - The request is **never retried automatically**. If the connection drops after sending, the app warns that the fill-up may or may not have been saved. Refresh before you try again, so you do not create a duplicate.
 
+### Vehicles and Stations tabs
+
+- Sortable lists of your vehicles (name, type, fuel, tank capacity, make and model, year, registration, metering, number of fill-ups) and stations (name, location).
+- **Add vehicle…** / **Add station…** (also in the File menu) and **Edit…** (Enter or double-click) open forms with the same fields and limits as the web app.
+- Vehicles and stations cannot be deleted, as in the web app, because fill-ups refer to them.
+
+### Fuel prices tab
+
+Average, lowest, highest and latest price per unit, then average prices by station and by month, for the period and vehicle chosen in the toolbar. Gifted fuel (price zero) is left out, as on the web Prices page.
+
+### Alerts tab
+
+Lists the fuel economy alerts the server raised, for example a fill-up whose economy is far from the vehicle's usual range, with an explanation of each. The tab title shows how many are open.
+
+- **Edit fill-up…** opens the fill-up so you can correct it.
+- **Apply estimate** sets the tank level before filling to the value the server suggests (only when it has a suggestion), and **Dismiss** hides the alert. If the fill-up changed since the alert was raised, the server refuses and the list reloads.
+- **Recalculate** (also Account → Recalculate alerts) checks all fill-ups again.
+
+### Account menu
+
+- **Preferences…**: the account preferences stored on the server, the same as the web Preferences page: unit preset (or custom units), currency, language, default vehicle and station. These control exports and the web app; the desktop's own display units are under View → Units.
+- **API tokens…**: list your tokens, create a new one (it is shown once, with a Copy button), and revoke tokens (Delete key). If you revoke the token this app uses, it disconnects.
+
 ### Units and language
 
 - **View → Units**: Metric (km, L, L/100 km), US (mi, US gal, mpg US) or UK (mi, UK gal, mpg UK). This is a display setting only: the server always stores metric values. Changing it updates the screen immediately.
 - **View → Language**: System, English or Polski. The window reopens in the chosen language. Numbers and dates follow the language's conventions. Error messages from the server are translated too when a translation is known.
-- The app's settings are separate from your web account preferences.
+- These app settings are separate from your web account preferences (Account → Preferences).
 
 ![Polish with US units](docs/dashboard-pl-us.png)
 
@@ -136,7 +164,8 @@ Press **F1** (Help → Keyboard shortcuts) for this list inside the app. On macO
 | --- | --- |
 | Ctrl+N | Add fill-up |
 | F5 or Ctrl+R | Refresh |
-| Ctrl+1 / Ctrl+2 | Dashboard / Fill-ups tab |
+| Ctrl+1 … Ctrl+6 (or Alt+1 … Alt+6) | Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts tab |
+| Ctrl+Shift+E | Export fill-ups |
 | Ctrl+F | Fill-ups tab with the cursor in the search field |
 | Ctrl+G | Move keyboard focus to the chart |
 | Ctrl+P | Open the Period list (arrow keys, then Enter) |
@@ -163,18 +192,27 @@ Every menu, menu item, button and form label has an underlined letter. These are
 | Keys | Action |
 | --- | --- |
 | Enter | Open details |
+| F2 | Edit the selected fill-up |
 | Delete or Backspace | Delete the selected fill-up (asks first) |
 | Ctrl+C | Copy the selected row (tab-separated) |
 | Esc in search | Clear the search; press again to move to the table |
 | ↓ or Enter in search | Move to the table |
 
+**Vehicles, Stations and Alerts tabs**
+
+| Keys | Action |
+| --- | --- |
+| Enter or double-click | Edit the selected row (for alerts: edit its fill-up) |
+| Delete | Revoke the selected token (API tokens dialog, asks first) |
+
 **Dialogs**
 
 | Keys | Action |
 | --- | --- |
-| Enter, Ctrl+Enter or Ctrl+S | Save (Add fill-up, Connection settings) |
+| Enter, Ctrl+Enter or Ctrl+S | Save (every edit form and Connection settings) |
 | Esc | Cancel or close |
 | Delete or Backspace | Delete this fill-up (Details dialog, asks first) |
+| F2 | Edit this fill-up (Details dialog) |
 | Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A | Copy, cut, paste, select all in any text field |
 
 Every text field also has a right-click menu with **Cut**, **Copy**, **Paste** and **Select All**. In the token field, Copy and Cut are always disabled so the token cannot be copied back out.
@@ -210,14 +248,10 @@ Files:
 
 ## Limitations
 
-This version does not:
-
-- edit existing fill-ups, or manage vehicles, stations, preferences or API tokens
-- review anomaly alerts
-- export files
-- work offline: data is kept in memory only, and nothing is cached on disk.
-
-Use the web app for these.
+- No offline mode: data is kept in memory only, and nothing is cached on disk.
+- Vehicles and stations cannot be deleted (the web app cannot delete them either).
+- Account registration, login and password changes stay in the web app; the desktop app uses an API token instead.
+- The new features need an up-to-date server. See the note at the top.
 
 ## Tests
 
@@ -234,9 +268,10 @@ The test runner (`test/fuellog/Tests.java`) uses no libraries and covers:
 - unit conversions and their round trips for metric, US and UK
 - server address validation (local versus public, HTTP versus HTTPS, credentials and query strings)
 - settings and token persistence, file permissions and token format checks
-- the Polish translation table, including matching `%d`/`%s` placeholders.
+- the Polish translation table, including matching `%d`/`%s` placeholders, and a check that every UI string has a translation
+- the odometer estimate and price statistics.
 
-**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create a fill-up, check that the server rejects an odometer conflict (422), delete the fill-up, and check the 404 and 401 responses.
+**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, and download CSV and Excel exports. The Excel export needs PHP's `zip` extension on the server.
 
 ```sh
 FUEL_LOG_TEST_URL=http://127.0.0.1:8080/ FUEL_LOG_TEST_TOKEN=… ./build.sh test
@@ -246,7 +281,7 @@ To set up a throwaway server, follow the [deployment guide](../docs/DEPLOYMENT.m
 
 ## Source layout
 
-All sources are in `src/fuellog/` (one package, about 3,000 lines):
+All sources are in `src/fuellog/` (one package, about 6,000 lines):
 
 | File | Purpose |
 | --- | --- |
@@ -256,7 +291,14 @@ All sources are in `src/fuellog/` (one package, about 3,000 lines):
 | `EconomyChart.java` | Java2D economy chart with tooltips, legend and click-to-open |
 | `FillupsPanel.java` | Table model, sorting, search, keyboard actions |
 | `DetailsDialog.java` | Read-only fill-up details |
-| `AddFillDialog.java` | New fill-up form, validation and unit conversion |
+| `AddFillDialog.java` | Add and edit fill-up form, odometer estimate, validation and unit conversion |
+| `RecordsPanel.java` | Generic sortable list with action buttons (Vehicles, Stations, Alerts tabs) |
+| `AlertsPanel.java` | Fuel economy alerts list and explanation |
+| `PricesPanel.java` | Fuel price cards and by-station and monthly tables |
+| `EditDialog.java` | Shared shell for edit forms: validation, Save/Cancel keys, background save |
+| `DirectoryDialogs.java` | Vehicle and station forms |
+| `AccountDialogs.java` | Account preferences and API tokens dialogs |
+| `FilterDialogs.java` | Custom period and export dialogs |
 | `ConnectionDialog.java` | Server and token entry with a connection test |
 | `ApiClient.java` | HTTP client (`java.net.http`), URL building, error mapping, address rules |
 | `Json.java` | Small RFC 8259 JSON parser and writer |
@@ -281,10 +323,17 @@ To add a translation, add a `Map.entry("English text", "Polish text")` line to `
 | --- | --- |
 | Load dashboard and table | `GET /?page=api&format=json[&from=YYYY-MM-DD][&car_id=N]` |
 | Load the vehicle list and the add-form defaults; test the connection | `GET /?page=api&resource=fill-form` |
-| Add a fill-up | `POST /?page=api&resource=fillups` with `Content-Type: application/json` and a body of `car_id`, `station_id`, `filled_at`, `volume` (L), `price` (per L), `odometer` (km), `tank_level` (%) and optional `reported_consumption` (L/100 km) |
+| Add a fill-up | `POST /index.php?page=api&resource=fillups` with `Content-Type: application/json` and a body of `car_id`, `station_id`, `filled_at`, `volume` (L), `price` (per L), `odometer` (km), `tank_level` (%) and optional `reported_consumption` (L/100 km) and `estimated_odometer` |
+| Edit a fill-up | `PUT /index.php?page=api&resource=fillups&id=N` with the same body |
 | Delete a fill-up | `DELETE /index.php?page=api&resource=fillups&id=N` |
+| List, add, edit vehicles | `GET`, `POST`, `PUT …&resource=cars[&id=N]` |
+| List, add, edit stations | `GET`, `POST`, `PUT …&resource=stations[&id=N]` |
+| Account preferences | `GET` / `PUT …&resource=settings` |
+| API tokens | `GET`, `POST`, `DELETE …&resource=tokens[&id=N]` |
+| Alerts | `GET …&resource=alerts`; `POST …&resource=alerts&id=N` with `action` and `fingerprint`; `POST …&resource=recalculate` |
+| Export | `GET /?page=api&resource=export&format=F` (`csv`, `xlsx`, `docx`, `txt` or `json`) with the current filters, `sort` and `lang` |
 
-The delete request targets `index.php` explicitly, as the iOS app does, so web servers that only route GET and POST to the directory index still reach the app. Field definitions and status codes are in [API.md](../docs/API.md).
+Write requests target `index.php` explicitly, as the iOS app does, so web servers that only route GET to the directory index still reach the app. Writes need a personal API token. Field definitions and status codes are in [API.md](../docs/API.md).
 
 ## Troubleshooting
 
@@ -296,5 +345,6 @@ The delete request targets `index.php` explicitly, as the iOS app does, so web s
 | *Use HTTPS for non-local servers* | Plain HTTP is accepted only for LAN addresses. Use HTTPS, or a local name such as `*.home` or `*.local`. |
 | *Server returned HTTP 404/500…* | The address does not point at Fuel Log, or the server has an error. Open the same address in a browser. |
 | *Update the server to support native fill-up entry* | Deploy a server release that includes the native fill-up API, and apply its migrations. |
+| *This feature needs a newer Fuel Log server* | The server predates the vehicles, stations, preferences, tokens, alerts and export API. Deploy the current server release. |
 | *Could not reach the server* | DNS, firewall, VPN or a certificate problem. The detail after the colon comes from Java. |
 | The window is tiny or blurry on a HiDPI screen | Run with `-Dsun.java2d.uiScale=2` (Linux) or set the display scaling for `java.exe` (Windows). |

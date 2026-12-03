@@ -48,6 +48,11 @@ public final class Row {
         return null;
     }
 
+    /** The raw JSON value (map, list, string, number, boolean or null). */
+    public Object raw(String key) {
+        return fields.get(key);
+    }
+
     public String id() {
         return text("id");
     }

@@ -134,19 +134,9 @@ try {
                     if (!in_array($action, ['create', 'revoke'], true)) {
                         throw new FormError(t('Choose a valid action.'));
                     }
-                    $token = $action === 'create' ? bin2hex(random_bytes(32)) : null;
-                    if ($token) {
-                        $name = trim(input($_POST, 'token_name')) ?: t('API token');
-                        if (preg_match_all('/./us', $name) > 80 || !preg_match('//u', $name)) {
-                            throw new FormError(t('Token name must be at most 80 characters.'));
-                        }
-                        query($pdo, 'INSERT INTO api_tokens (user_id, name, token_hash) VALUES (?, ?, ?)', [$userId, $name, hash('sha256', $token)]);
-                    } elseif (input($_POST, 'token_id') === 'legacy') {
-                        query($pdo, 'UPDATE users SET api_token_hash = NULL WHERE id = ?', [$userId]);
-                    } else {
-                        $tokenId = id_value($_POST, 'token_id');
-                        if (!$tokenId) { throw new FormError(t('Choose a valid action.')); }
-                        query($pdo, 'DELETE FROM api_tokens WHERE id = ? AND user_id = ?', [$tokenId, $userId]);
+                    $token = $action === 'create' ? create_api_token($pdo, $userId, input($_POST, 'token_name')) : null;
+                    if (!$token) {
+                        revoke_api_token($pdo, $userId, input($_POST, 'token_id'));
                     }
                     unset($_SESSION['new_api_token']);
                     if ($token) {

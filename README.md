@@ -44,7 +44,7 @@ The [iOS app](ios/README.md) provides an iPhone/iPad companion for your existing
 
 ## Desktop companion
 
-The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. It needs only a JDK 17+ and no third-party libraries. It shows the dashboard and economy chart, lists, searches and deletes fill-ups, and adds new ones through the API using a personal token.
+The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. It needs only a JDK 17+ and no third-party libraries. It covers everything the web app does through the API with a personal token: dashboard and economy chart, adding, editing, deleting and exporting fill-ups, vehicles, stations, fuel prices, economy alerts, account preferences and API tokens. The vehicle, station, preferences, token, alert and export features need a server from the same release.
 
 ```sh
 cd desktop && ./build.sh && java -jar build/fuel-log-desktop.jar
