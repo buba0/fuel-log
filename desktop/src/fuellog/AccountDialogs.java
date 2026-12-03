@@ -120,12 +120,13 @@ final class AccountDialogs {
                 api.saveSettings(body);
             }
         };
-        d.form.full(Form.note(t("These preferences are stored in your account and apply to the web app and downloads. This app's own display units are under View → Units."), 360));
+        d.form.full(Form.note(t("These preferences are stored in your account and apply to the web app and downloads. The language also applies to this app; its display units are under View → Units."), 360));
         d.form.heading(t("Fill-up defaults"));
         d.form.add(t("Default vehicle:"), defaultCar);
         d.form.add(t("Default station:"), defaultStation);
         d.form.heading(t("Web app"));
         d.form.add(t("Language:"), language);
+        d.form.full(Form.note(t("Also the language of this app."), 360));
         d.form.add(t("Theme:"), theme);
         d.form.add(t("Currency code:"), currency);
         d.form.full(Form.note(t("Changing the code relabels your recorded amounts; it does not convert them."), 360));

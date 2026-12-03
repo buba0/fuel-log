@@ -191,6 +191,7 @@ public final class Tests {
     static void api(String url, String token) throws Exception {
         apiParity(url, token);
         apiMaintenance(url, token);
+        apiLanguage(url, token);
 
         ApiClient api = new ApiClient(url, token);
         ApiClient.FillForm form = api.fillForm();
@@ -308,6 +309,44 @@ public final class Tests {
     }
 
     /** End-to-end checks of the vehicles, stations, settings, tokens, alerts and export resources. */
+    /** View → Language saves only the language; every other preference must survive. */
+    static void apiLanguage(String url, String token) throws Exception {
+        ApiClient api = new ApiClient(url, token);
+        Row before = api.settings();
+        List<Row> cars = api.cars();
+        Map<String, Object> custom = new LinkedHashMap<>();
+        custom.put("default_car_id", cars.isEmpty() ? "" : cars.get(0).id());
+        custom.put("default_station_id", before.text("default_station_id"));
+        custom.put("language", "en");
+        custom.put("theme", "dark");
+        custom.put("currency", "EUR");
+        custom.put("preset", "custom");
+        custom.put("distance", "mi");
+        custom.put("volume", "l");
+        custom.put("economy", "km_l");
+        custom.put("price", "us_gal");
+        api.saveSettings(custom);
+        api.saveLanguage("pl");
+        Row after = api.settings();
+        Row units = Row.of(after.raw("units"));
+        check("api language saved", after.text("language").equals("pl"));
+        check("api language keeps other preferences", after.text("theme").equals("dark") && after.text("currency").equals("EUR")
+            && after.text("preset").equals("custom") && units.text("distance").equals("mi") && units.text("economy").equals("km_l")
+            && units.text("price").equals("us_gal") && after.text("default_car_id").equals(custom.get("default_car_id")));
+        // Restore the account as it was.
+        Row old = Row.of(before.raw("units"));
+        Map<String, Object> restore = new LinkedHashMap<>();
+        restore.put("default_car_id", before.text("default_car_id"));
+        restore.put("default_station_id", before.text("default_station_id"));
+        restore.put("language", before.text("language"));
+        restore.put("theme", before.text("theme"));
+        restore.put("currency", before.text("currency"));
+        restore.put("preset", before.text("preset"));
+        for (String dim : new String[] {"distance", "volume", "economy", "price"}) restore.put(dim, old.text(dim));
+        api.saveSettings(restore);
+        check("api language restored", api.settings().text("language").equals(before.text("language")));
+    }
+
     static void apiMaintenance(String url, String token) throws Exception {
         ApiClient api = new ApiClient(url, token);
         List<Row> cars = api.cars();

@@ -248,6 +248,24 @@ public final class ApiClient {
         return Row.of(write("PUT", "settings", null, body));
     }
 
+    /**
+     * Changes only the account language ("en" or "pl"), keeping every other preference. The server
+     * saves all preferences together, so this reads them first.
+     */
+    public void saveLanguage(String language) throws ApiException {
+        Row s = settings();
+        Row units = Row.of(s.raw("units"));
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("default_car_id", s.text("default_car_id"));
+        body.put("default_station_id", s.text("default_station_id"));
+        body.put("language", language);
+        body.put("theme", s.text("theme"));
+        body.put("currency", s.text("currency"));
+        body.put("preset", s.text("preset"));
+        for (String dim : new String[] {"distance", "volume", "economy", "price"}) body.put(dim, units.text(dim));
+        saveSettings(body);
+    }
+
     /** Personal tokens ({@code tokens}), plus {@code legacy}/{@code legacy_current} for an old account token. */
     public Row tokens() throws ApiException {
         Map<String, Object> object = get("tokens", Map.of());
@@ -381,6 +399,11 @@ public final class ApiClient {
         // Errors come back as JSON; reuse the normal error mapping.
         handle(response.statusCode(), body);
         throw new ApiException(String.format(t("Server returned HTTP %d. Check the server address."), response.statusCode()), response.statusCode(), false);
+    }
+
+    /** True when {@code ex} means the server is too old for the request. */
+    public static boolean isOutdated(ApiException ex) {
+        return ex.getMessage().equals(outdated().getMessage());
     }
 
     private static ApiException outdated() {
