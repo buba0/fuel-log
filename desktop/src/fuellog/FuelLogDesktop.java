@@ -6,7 +6,7 @@ import javax.swing.UnsupportedLookAndFeelException;
 
 /** Entry point: applies the Nimbus look and feel and opens the main window. */
 public final class FuelLogDesktop {
-    public static final String VERSION = "1.3.2";
+    public static final String VERSION = "1.4.0";
 
     private FuelLogDesktop() {
     }
@@ -16,6 +16,10 @@ public final class FuelLogDesktop {
             // Use the macOS menu bar and show the app's name there and in the Dock. Must be set before AWT starts.
             System.setProperty("apple.laf.useScreenMenuBar", "true");
             System.setProperty("apple.awt.application.name", "Fuel Log");
+        }
+        if ((args.length == 2 || args.length == 3 && args[2].equals("--restart")) && args[0].equals("--install-update")) {
+            // Scripted install of a downloaded package, used by packaging/update-test.sh.
+            System.exit(installUpdate(java.nio.file.Path.of(args[1]), args.length == 3));
         }
         for (String arg : args) {
             if (arg.equals("--version")) {
@@ -45,6 +49,20 @@ public final class FuelLogDesktop {
             TextEditing.install();
             openWindow(config);
         });
+    }
+
+    private static int installUpdate(java.nio.file.Path file, boolean restart) {
+        Updater.Mode mode = Updater.currentMode();
+        System.out.println("Update mode: " + mode);
+        try {
+            if (!java.nio.file.Files.isRegularFile(file)) throw new java.io.IOException("No such file: " + file);
+            Updater.install(mode, file.toAbsolutePath(), restart);
+            System.out.println("Installing " + file + " after this process exits.");
+            return 0;
+        } catch (java.io.IOException ex) {
+            System.err.println(ex.getMessage());
+            return 2;
+        }
     }
 
     static void applyNimbus() {

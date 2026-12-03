@@ -28,6 +28,7 @@ public final class Tests {
         shortcuts();
         mnemonics();
         translationsComplete();
+        updater();
         String url = System.getenv("FUEL_LOG_TEST_URL");
         String token = System.getenv("FUEL_LOG_TEST_TOKEN");
         if (url != null && token != null) {
@@ -291,6 +292,125 @@ public final class Tests {
         Mnemonics.assign(bar);
         check("menu mnemonics unique", file.getMnemonic() == 'F' && fill.getMnemonic() == 'I');
         check("menu item mnemonics unique", file.getItem(0).getMnemonic() == 'S' && file.getItem(1).getMnemonic() == 'E');
+    }
+
+    /** Update checks: release selection, asset names, install modes, verified downloads and the Linux swap script. */
+    static void updater() throws Exception {
+        check("version order", Updater.compare("1.10.0", "1.9.2") > 0 && Updater.compare("1.4", "1.4.0") == 0 && Updater.compare("1.3.2", "1.4.0") < 0);
+        String json = "[{\"tag_name\":\"v9.0.0\",\"draft\":false,\"prerelease\":false,\"assets\":[]},"
+            + "{\"tag_name\":\"desktop-v9.1.0\",\"draft\":true,\"prerelease\":false,\"assets\":[]},"
+            + "{\"tag_name\":\"desktop-v9.2.0\",\"draft\":false,\"prerelease\":true,\"assets\":[]},"
+            + "{\"tag_name\":\"desktop-v1.9.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://example.com/r/1.9\",\"body\":\"Old\",\"assets\":[]},"
+            + "{\"tag_name\":\"desktop-v1.10.0\",\"draft\":false,\"prerelease\":false,\"html_url\":\"https://example.com/r/1.10\",\"body\":\"Notes\","
+            + "\"assets\":[{\"name\":\"Fuel-Log-1.10.0.msi\",\"size\":5,\"digest\":\"sha256:ABCDEF\",\"browser_download_url\":\"https://example.com/a.msi\"}]}]";
+        Updater.Release r = Updater.newest(Json.parse(json), "1.4.0");
+        check("newest desktop release", r != null && r.version().equals("1.10.0") && r.notes().equals("Notes") && r.page().toString().equals("https://example.com/r/1.10"));
+        check("asset parsed", r != null && r.asset("Fuel-Log-1.10.0.msi") != null && r.asset("Fuel-Log-1.10.0.msi").sha256().equals("abcdef")
+            && r.asset("Fuel-Log-1.10.0.msi").size() == 5);
+        check("no update when current", Updater.newest(Json.parse(json), "1.10.0") == null && Updater.newest(Json.parse("[]"), "1.0") == null);
+        throwsError("releases must be a list", () -> Updater.newest(Json.parse("{}"), "1.0"));
+
+        java.util.List<String> roots = java.util.List.of("C:\\Users\\Ann O'Neil\\AppData\\Local", "C:\\Program Files", "");
+        check("mode jar", Updater.mode(null, "Linux", "amd64", roots, true) == Updater.Mode.JAR);
+        check("mode msi", Updater.mode("C:\\Users\\Ann O'Neil\\AppData\\Local\\Fuel Log\\Fuel Log.exe", "Windows 11", "amd64", roots, true) == Updater.Mode.WINDOWS_MSI);
+        check("mode msi machine-wide", Updater.mode("c:/program files/Fuel Log/Fuel Log.exe", "Windows 11", "amd64", roots, true) == Updater.Mode.WINDOWS_MSI);
+        check("mode windows portable", Updater.mode("D:\\Tools\\Fuel Log\\Fuel Log.exe", "Windows 11", "amd64", roots, true) == Updater.Mode.MANUAL);
+        check("mode no prefix match", Updater.mode("C:\\Program Files2\\Fuel Log\\Fuel Log.exe", "Windows 11", "amd64", roots, true) == Updater.Mode.MANUAL);
+        check("mode mac", Updater.mode("/Applications/Fuel Log.app/Contents/MacOS/Fuel Log", "Mac OS X", "aarch64", roots, true) == Updater.Mode.MACOS);
+        check("mode mac translocated", Updater.mode("/private/var/folders/x/AppTranslocation/1/d/Fuel Log.app/Contents/MacOS/Fuel Log", "Mac OS X", "aarch64", roots, true) == Updater.Mode.MANUAL);
+        check("mode mac from disk image", Updater.mode("/Volumes/Fuel Log/Fuel Log.app/Contents/MacOS/Fuel Log", "Mac OS X", "x86_64", roots, true) == Updater.Mode.MANUAL);
+        check("mode linux", Updater.mode("/opt/Fuel Log/bin/Fuel Log", "Linux", "amd64", roots, true) == Updater.Mode.LINUX
+            && Updater.mode("/opt/Fuel Log/bin/Fuel Log", "Linux", "amd64", roots, false) == Updater.Mode.MANUAL);
+        check("app root", Updater.appRoot(java.nio.file.Path.of("/Applications/Fuel Log.app/Contents/MacOS/Fuel Log"), "Mac OS X").endsWith("Fuel Log.app")
+            && Updater.appRoot(java.nio.file.Path.of("/opt/Fuel Log/bin/Fuel Log"), "Linux").endsWith("Fuel Log"));
+        check("asset names", Updater.assetName(Updater.Mode.WINDOWS_MSI, "Windows 11", "amd64", "1.4.0").equals("Fuel-Log-1.4.0.msi")
+            && Updater.assetName(Updater.Mode.MANUAL, "Windows 11", "amd64", "1.4.0").equals("Fuel-Log-1.4.0-windows.zip")
+            && Updater.assetName(Updater.Mode.MACOS, "Mac OS X", "aarch64", "1.4.0").equals("Fuel-Log-1.4.0-arm64.dmg")
+            && Updater.assetName(Updater.Mode.MACOS, "Mac OS X", "x86_64", "1.4.0").equals("Fuel-Log-1.4.0-x64.dmg")
+            && Updater.assetName(Updater.Mode.LINUX, "Linux", "amd64", "1.4.0").equals("Fuel-Log-1.4.0-linux-x64.tar.gz"));
+        check("update addresses", Updater.allowed(java.net.URI.create("https://api.github.com/x")) && Updater.allowed(java.net.URI.create("http://127.0.0.1:9/x"))
+            && !Updater.allowed(java.net.URI.create("http://example.com/x")) && !Updater.allowed(java.net.URI.create("ftp://example.com/x")));
+        check("shell quoting", Updater.sh("it's here").equals("'it'\\''s here'") && Updater.ps("Ann O'Neil").equals("'Ann O''Neil'"));
+        String win = Updater.windowsScript(42, java.nio.file.Path.of("C:\\Users\\Ann O'Neil\\u\\Fuel-Log-1.4.0.msi"),
+            java.nio.file.Path.of("C:\\Users\\Ann O'Neil\\AppData\\Local\\Fuel Log\\Fuel Log.exe"), java.nio.file.Path.of("C:\\u\\log.txt"), true);
+        check("windows script", win.contains("Wait-Process -Id 42") && win.contains("'C:\\Users\\Ann O''Neil\\u\\Fuel-Log-1.4.0.msi'")
+            && win.contains("Start-Process -FilePath 'C:\\Users\\Ann O''Neil\\AppData\\Local\\Fuel Log\\Fuel Log.exe'"));
+        check("windows script without restart", !Updater.windowsScript(1, java.nio.file.Path.of("a.msi"), java.nio.file.Path.of("b.exe"), java.nio.file.Path.of("l"), false).contains("b.exe"));
+
+        java.util.Map<String, String> env = new java.util.HashMap<>(java.util.Map.of("_JPACKAGE_LAUNCHER", "0",
+            "LD_LIBRARY_PATH", ":/opt/Fuel Log/lib/app:/usr/lib/extra", "HOME", "/home/a"));
+        Updater.cleanEnvironment(env, java.nio.file.Path.of("/opt/Fuel Log"));
+        check("launcher environment cleaned", !env.containsKey("_JPACKAGE_LAUNCHER") && env.get("LD_LIBRARY_PATH").equals("/usr/lib/extra") && env.get("HOME").equals("/home/a"));
+        java.util.Map<String, String> env2 = new java.util.HashMap<>(java.util.Map.of("LD_LIBRARY_PATH", ":/opt/Fuel Log/lib/app"));
+        Updater.cleanEnvironment(env2, java.nio.file.Path.of("/opt/Fuel Log"));
+        check("launcher library path removed", !env2.containsKey("LD_LIBRARY_PATH"));
+
+        // Verified download from a local server.
+        byte[] data = "package bytes".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String sha = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(data));
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/pkg", ex -> {
+            ex.sendResponseHeaders(200, data.length);
+            ex.getResponseBody().write(data);
+            ex.close();
+        });
+        server.createContext("/moved", ex -> {
+            ex.getResponseHeaders().add("Location", "/pkg");
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("fuel-log-update");
+            long[] seen = {0};
+            java.nio.file.Path got = Updater.download(new Updater.Asset("Fuel-Log-9.msi", java.net.URI.create(base + "/moved"), data.length, sha), dir, n -> seen[0] = n, () -> false);
+            check("download verified", got != null && java.util.Arrays.equals(java.nio.file.Files.readAllBytes(got), data) && seen[0] == data.length
+                && !java.nio.file.Files.exists(dir.resolve("Fuel-Log-9.msi.part")));
+            check("download cancelled", Updater.download(new Updater.Asset("c.msi", java.net.URI.create(base + "/pkg"), data.length, sha), dir, n -> { }, () -> true) == null
+                && !java.nio.file.Files.exists(dir.resolve("c.msi")) && !java.nio.file.Files.exists(dir.resolve("c.msi.part")));
+            boolean rejected;
+            try {
+                Updater.download(new Updater.Asset("bad.msi", java.net.URI.create(base + "/pkg"), data.length, "0".repeat(64)), dir, n -> { }, () -> false);
+                rejected = false;
+            } catch (java.io.IOException ex) {
+                rejected = !java.nio.file.Files.exists(dir.resolve("bad.msi")) && !java.nio.file.Files.exists(dir.resolve("bad.msi.part"));
+            }
+            check("checksum mismatch rejected", rejected);
+            try {
+                Updater.download(new Updater.Asset("nodigest.msi", java.net.URI.create(base + "/pkg"), data.length, ""), dir, n -> { }, () -> false);
+                rejected = false;
+            } catch (java.io.IOException ex) {
+                rejected = !java.nio.file.Files.exists(dir.resolve("nodigest.msi"));
+            }
+            check("missing checksum rejected", rejected);
+        } finally {
+            server.stop(0);
+        }
+
+        // The Linux swap script, run for real where there is a POSIX shell and tar.
+        if (!System.getProperty("os.name", "").startsWith("Windows")) {
+            java.nio.file.Path base = java.nio.file.Files.createTempDirectory("fuel log's update");
+            java.nio.file.Path app = base.resolve("apps").resolve("Fuel Log");
+            java.nio.file.Files.createDirectories(app.resolve("bin"));
+            java.nio.file.Files.writeString(app.resolve("bin").resolve("Fuel Log"), "old");
+            java.nio.file.Path src = base.resolve("src").resolve("Fuel Log").resolve("bin");
+            java.nio.file.Files.createDirectories(src);
+            java.nio.file.Files.writeString(src.resolve("Fuel Log"), "#!/bin/sh\necho new\n");
+            check("test launcher executable", src.resolve("Fuel Log").toFile().setExecutable(true));
+            java.nio.file.Path archive = base.resolve("Fuel-Log-9.tar.gz");
+            Process tar = new ProcessBuilder("tar", "-czf", archive.toString(), "-C", base.resolve("src").toString(), "Fuel Log").inheritIO().start();
+            check("test archive built", tar.waitFor() == 0);
+            Process done = new ProcessBuilder("true").start();
+            done.waitFor();
+            java.nio.file.Path script = base.resolve("update.sh");
+            java.nio.file.Files.writeString(script, Updater.linuxScript(done.pid(), archive, app, base.resolve("log.txt"), false));
+            Process run = new ProcessBuilder("/bin/sh", script.toString()).start();
+            check("swap script ran", run.waitFor() == 0);
+            check("app folder replaced", java.nio.file.Files.readString(app.resolve("bin").resolve("Fuel Log")).contains("echo new")
+                && !java.nio.file.Files.exists(app.resolveSibling("Fuel Log.old")) && !java.nio.file.Files.exists(archive));
+            check("swap script logged", java.nio.file.Files.readString(base.resolve("log.txt")).contains("Updated"));
+        }
     }
 
     /** Every t("...") literal in the sources has a Polish translation. */

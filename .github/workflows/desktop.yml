@@ -1,6 +1,7 @@
-# Builds and tests the desktop client on Windows, macOS and Linux, then packages it with a bundled
+# Builds and tests the desktop client on Windows, macOS and Linux, packages it with a bundled
 # Java runtime: a Windows installer (.msi) and portable .zip, macOS disk images (.dmg) for Apple silicon
-# and Intel, and a Linux .tar.gz. Packages are kept as workflow artifacts; pushing a tag such as
+# and Intel, and a Linux .tar.gz, and checks that an installed older build updates itself to the new
+# package. Packages are kept as workflow artifacts; pushing a tag such as
 # desktop-v1.3.2 also attaches them to a GitHub release.
 name: Desktop packages
 
@@ -63,6 +64,14 @@ jobs:
       - name: Package
         run: desktop/packaging/package.sh
 
+      - name: Self-update test (install an older build, let it update itself)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a desktop/packaging/update-test.sh
+          else
+            desktop/packaging/update-test.sh
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: fuel-log-desktop-${{ runner.os }}-${{ runner.arch }}
@@ -87,4 +96,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "Fuel Log Desktop ${GITHUB_REF_NAME#desktop-v}" \
-            --notes "Installers with a bundled Java runtime. See desktop/README.md for installation notes."
+            --generate-notes \
+            --notes "Installers with a bundled Java runtime. Fuel Log Desktop 1.4.0 and newer offer this update in Help → Check for updates; see desktop/README.md for installation notes."
