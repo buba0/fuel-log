@@ -99,6 +99,8 @@ Per-fill metrics have prefix `fuel_log_fill_`, with suffixes `liters`, `total_pa
 
 Monthly metrics have prefix `fuel_log_month_`: `total_liters`, `total_paid`, `distance_km`, `avg_consumption`, `fill_count`, with a `month` label. Station metrics are `fuel_log_station_total_paid` and `fuel_log_station_total_liters`. `fuel_log_last_fill_timestamp_seconds` reports the most recent selected fill-up. `fuel_log_anomaly_count` counts active undismissed notices.
 
+Maintenance metrics: `fuel_log_maintenance_tasks` counts tasks by `status` (`ok`, `soon`, `overdue`, `unknown`). For each task, `fuel_log_maintenance_status` is 0 (ok), 1 (due soon) or 2 (overdue), and `fuel_log_maintenance_remaining_km` and `fuel_log_maintenance_remaining_days` report what is left (negative when overdue; omitted when the task has no distance or time interval). They carry `car_id`, `car`, `task_id` and `task` labels and ignore the date range. A Grafana alert rule such as `max(fuel_log_maintenance_status) >= 1` sends a notification when any task is due soon.
+
 The monthly series cover complete months touched by the requested range, while aggregate and per-fill series follow the exact date range. Anomaly count uses full available vehicle history. Stations with identical names share the station label, so use distinct station names for unambiguous monitoring. Per-fill series grow with history size; size Prometheus retention accordingly.
 
 The JSON object contains `version`, `user`, `currency`, `units`, `statistics`, and `fillups`. Each fill-up includes its identifiers, date, recorded canonical measurements and calculated interval fields. Personal tokens can also change data through the endpoints below. There is no pagination. Avoid placing bearer tokens in URLs. Responses are not cached by the app.
@@ -157,6 +159,22 @@ A client can revoke the token it is using; later requests then return 401.
 `GET /?page=api&resource=alerts` returns the active (not dismissed) alerts shown in the web history: `fill_id`, `car_id`, `car_name`, `station_name`, `filled_at`, `previous_fill_id`, `current_economy` and `avg_economy` (L/100 km), `interval_days` and `avg_days`, `suspected_missing`, `suggested_percent` and `suggested_liters` (null when no tank level can be suggested), and a `fingerprint` of the vehicle's history.
 
 `POST /index.php?page=api&resource=alerts&id=FILL_ID` with `{"action": "dismiss" | "apply", "fingerprint": "..."}` dismisses the alert or applies the suggested tank level. If the vehicle's history changed since the alerts were read, the fingerprint no longer matches and the request returns 422; read the alerts again. `POST /index.php?page=api&resource=recalculate` (no body) shows all dismissed alerts again.
+
+## Maintenance
+
+`GET /?page=api&resource=maintenance` returns `tasks`, most urgent first, plus the due-soon leads `soon_km` and `soon_days`. Each task has `id`, `car_id`, `car_name`, `name`, `interval_km` and `interval_months` (either may be null), `notes`, and the values the server calculates: `last_done_at`, `last_done_km`, `current_km` and `current_km_date` (the vehicle's latest fill-up reading, or the last service reading if higher), `due_km`, `remaining_km`, `due_date`, `remaining_days` and `status` (`overdue`, `soon`, `ok` or `unknown`). `history` lists the service records, newest first: `id`, `done_at`, `odometer_km`, `cost` and `notes`. The newest record is the "last done" baseline.
+
+A task is **overdue** once the due distance or date is reached, and **due soon** within the smaller of 1,000 km and 10% of the distance interval, or the smaller of 30 days and 10% of the time interval (at least one day). Months are added by calendar, clamped to the end of shorter months (31 January + 1 month = 28 or 29 February).
+
+| Request | Body | Result |
+| --- | --- | --- |
+| `POST /index.php?page=api&resource=maintenance` | `car_id`, `name` (up to 100 characters), `interval_distance` (km) and/or `interval_months` (1–600), optional `notes`, `last_done_at` (YYYY-MM-DD, not in the future) and `odometer` (km; required with a distance interval) | 201 with `id`. Also records the first service record. |
+| `PUT /index.php?page=api&resource=maintenance&id=ID` | `car_id`, `name`, intervals and `notes` (history is unchanged) | 200 with `id` |
+| `DELETE /index.php?page=api&resource=maintenance&id=ID` | none | 200; deletes the task and its history |
+| `POST /index.php?page=api&resource=maintenance-done&id=ID` | `done_at`, `odometer` (km; required with a distance interval), optional `cost` (account currency) and `notes` | 201 with the record `id` |
+| `DELETE /index.php?page=api&resource=maintenance-log&id=RECORD_ID` | none | 200. A task's only record cannot be deleted (422). |
+
+Missing or other-account tasks and records return 404.
 
 ## Download fill-ups
 

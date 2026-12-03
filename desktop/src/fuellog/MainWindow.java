@@ -47,7 +47,7 @@ import java.util.concurrent.ExecutionException;
 
 import static fuellog.I18n.t;
 
-/** Main application window: toolbar filters, the Dashboard, Fill-ups, Vehicles, Stations, Fuel prices and Alerts tabs, status bar. */
+/** Main application window: toolbar filters, the Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts and Maintenance tabs, status bar. */
 public final class MainWindow extends JFrame {
     /** A labelled choice for combo boxes. */
     static final class Choice {
@@ -93,6 +93,11 @@ public final class MainWindow extends JFrame {
     private final RecordsPanel stations;
     private final PricesPanel prices;
     private final AlertsPanel alerts;
+    private final MaintenancePanel maintenance;
+    private List<Row> maintenanceRows = List.of();
+    /** Why maintenance could not be loaded (for example an older server), or null. */
+    private String maintenanceError;
+    private static final int MAINTENANCE_TAB = 6;
     private List<Row> carRows = List.of();
     private List<Row> stationRows = List.of();
     private List<Row> alertRows = List.of();
@@ -128,6 +133,9 @@ public final class MainWindow extends JFrame {
         tabs.addTab(t("Stations"), stations);
         tabs.addTab(t("Fuel prices"), prices);
         tabs.addTab(t("Alerts"), alerts);
+        maintenance = new MaintenancePanel(this::editMaintenance, this::markMaintenanceDone, this::maintenanceHistory,
+            this::deleteMaintenance, () -> editMaintenance(null));
+        tabs.addTab(t("Maintenance"), maintenance);
         for (int i = 0; i < tabs.getTabCount(); i++) tabs.setMnemonicAt(i, KeyEvent.VK_1 + i);
 
         JPanel connected = new JPanel(new BorderLayout());
@@ -200,6 +208,9 @@ public final class MainWindow extends JFrame {
         file.add(new JMenuItem(addAction));
         file.add(addVehicle);
         file.add(addStation);
+        JMenuItem addTask = new JMenuItem(t("Add maintenance task…"));
+        addTask.addActionListener(e -> editMaintenance(null));
+        file.add(addTask);
         file.addSeparator();
         file.add(export);
         file.add(new JMenuItem(refreshAction));
@@ -412,6 +423,8 @@ public final class MainWindow extends JFrame {
         carRows = List.of();
         stationRows = List.of();
         alertRows = List.of();
+        maintenanceRows = List.of();
+        maintenanceError = null;
         String server = config.server();
         String token = config.token();
         if (!server.isEmpty() && !token.isEmpty()) {
@@ -504,6 +517,7 @@ public final class MainWindow extends JFrame {
         String carId = v == null ? "" : v.value;
         loadDirectory();
         loadAlerts();
+        loadMaintenance();
         busy.setVisible(true);
         refreshAction.setEnabled(false);
         setStatus(t("Updating…"), false);
@@ -545,6 +559,11 @@ public final class MainWindow extends JFrame {
         stations.setRows(stationRows);
         alerts.update(alertRows, units);
         tabs.setTitleAt(5, alertRows.isEmpty() ? t("Alerts") : String.format(t("Alerts (%d)"), alertRows.size()));
+        maintenance.update(maintenanceRows, units, currency);
+        if (maintenanceError != null) maintenance.setMessage(maintenanceError, true);
+        List<Row> due = MaintenancePanel.due(maintenanceRows);
+        tabs.setTitleAt(MAINTENANCE_TAB, due.isEmpty() ? t("Maintenance") : String.format(t("Maintenance (%d)"), due.size()));
+        dashboard.setMaintenance(due, units, () -> tabs.setSelectedIndex(MAINTENANCE_TAB));
     }
 
     private void setStatus(String text, boolean error) {
@@ -855,6 +874,84 @@ public final class MainWindow extends JFrame {
             setStatus(t("Alerts recalculated."), false);
             tabs.setSelectedIndex(5);
             refresh();
+        });
+    }
+
+    // ----- Maintenance -----
+
+    /** Loads maintenance tasks. Older servers get a message in the tab instead of an error. */
+    private void loadMaintenance() {
+        ApiClient api = client;
+        int conn = connection;
+        new SwingWorker<List<Row>, Void>() {
+            @Override
+            protected List<Row> doInBackground() throws Exception {
+                return api.maintenance();
+            }
+
+            @Override
+            protected void done() {
+                if (conn != connection) return;
+                try {
+                    maintenanceRows = get();
+                    maintenanceError = null;
+                    render();
+                } catch (ExecutionException ex) {
+                    maintenanceRows = List.of();
+                    maintenanceError = ex.getCause().getMessage();
+                    render();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    /** Adds a task ({@code task} null) or edits one; loads the latest odometer readings first. */
+    private void editMaintenance(Row task) {
+        if (client == null) return;
+        if (carRows.isEmpty()) {
+            setStatus(t("Add a vehicle first. Maintenance tasks belong to a vehicle."), true);
+            return;
+        }
+        ApiClient api = client;
+        background(t("Loading…"), api::fillForm, form -> {
+            if (MaintenanceDialogs.task(this, api, config.units(), carRows, task, form.history)) {
+                setStatus(t("Maintenance task saved."), false);
+                tabs.setSelectedIndex(MAINTENANCE_TAB);
+                loadMaintenance();
+            }
+        });
+    }
+
+    private void markMaintenanceDone(Row task) {
+        if (client == null) return;
+        ApiClient api = client;
+        String currency = snapshot == null ? "" : snapshot.currency;
+        background(t("Loading…"), api::fillForm, form -> {
+            if (MaintenanceDialogs.done(this, api, config.units(), currency, task, form.history)) {
+                setStatus(t("Service recorded."), false);
+                loadMaintenance();
+            }
+        });
+    }
+
+    private void maintenanceHistory(Row task) {
+        if (client == null) return;
+        if (MaintenanceDialogs.history(this, client, config.units(), snapshot == null ? "" : snapshot.currency, task)) loadMaintenance();
+    }
+
+    private void deleteMaintenance(Row task) {
+        if (client == null) return;
+        String question = String.format(t("Delete “%s” (%s) and its service history?"), task.text("name"), task.text("car_name"));
+        if (JOptionPane.showConfirmDialog(this, question, t("Delete maintenance task"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) return;
+        ApiClient api = client;
+        background(t("Saving…"), () -> {
+            api.deleteMaintenanceTask(task.id());
+            return null;
+        }, ignored -> {
+            setStatus(t("Maintenance task deleted."), false);
+            loadMaintenance();
         });
     }
 

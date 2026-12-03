@@ -1,8 +1,8 @@
 # Fuel Log
 
-Fuel Log tracks vehicle fuel purchases, odometer readings, and fuel economy. Each account has its own vehicles, stations, fill-ups, units, language, theme, and API access.
+Fuel Log tracks vehicle fuel purchases, odometer readings, and fuel economy. Each account has its own vehicles, stations, fill-ups, maintenance reminders, units, language, theme, and API access.
 
-- [User guide](docs/USER-GUIDE.md) covers fill-ups, estimates, anomaly review, filters, and exports.
+- [User guide](docs/USER-GUIDE.md) covers fill-ups, estimates, anomaly review, maintenance reminders, filters, and exports.
 - [Deployment guide](docs/DEPLOYMENT.md) covers a fresh Ubuntu install, MySQL migrations, and web-server configuration.
 - [API and Grafana](docs/API.md) covers bearer tokens, JSON, Prometheus metrics, and dashboard setup.
 
@@ -44,7 +44,7 @@ The [iOS app](ios/README.md) provides an iPhone/iPad companion for your existing
 
 ## Desktop companion
 
-The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. It needs only a JDK 17+ and no third-party libraries. It covers everything the web app does through the API with a personal token: dashboard and economy chart, adding, editing, deleting and exporting fill-ups, vehicles, stations, fuel prices, economy alerts, account preferences and API tokens. The vehicle, station, preferences, token, alert and export features need a server from the same release.
+The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. It needs only a JDK 17+ and no third-party libraries. It covers everything the web app does through the API with a personal token: dashboard and economy chart, adding, editing, deleting and exporting fill-ups, vehicles, stations, fuel prices, economy alerts, maintenance reminders, account preferences and API tokens. The vehicle, station, preferences, token, alert and export features need a server from the same release.
 
 ```sh
 cd desktop && ./build.sh && java -jar build/fuel-log-desktop.jar

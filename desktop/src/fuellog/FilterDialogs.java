@@ -32,14 +32,14 @@ final class FilterDialogs {
         }
     }
 
-    private static JSpinner dateSpinner(LocalDate value) {
+    static JSpinner dateSpinner(LocalDate value) {
         JSpinner spinner = new JSpinner(new SpinnerDateModel(Date.from((value == null ? LocalDate.now() : value)
             .atStartOfDay(ZoneId.systemDefault()).toInstant()), null, null, Calendar.DAY_OF_MONTH));
         spinner.setEditor(new JSpinner.DateEditor(spinner, "yyyy-MM-dd"));
         return spinner;
     }
 
-    private static LocalDate value(JSpinner spinner) {
+    static LocalDate value(JSpinner spinner) {
         return ((Date) spinner.getValue()).toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 

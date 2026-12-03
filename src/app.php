@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/domain.php';
 require_once __DIR__ . '/i18n.php';
 require_once __DIR__ . '/anomalies.php';
+require_once __DIR__ . '/maintenance.php';
 
 final class FormError extends RuntimeException {}
 
@@ -130,6 +131,8 @@ function my_record(PDO $pdo, string $type, int $userId, int $id): array|false
         'car' => 'cars',
         'station' => 'stations',
         'fill' => 'fillups',
+        'maintenance-task' => 'maintenance_tasks',
+        'maintenance-entry' => 'maintenance_log',
     };
     return query($pdo, "SELECT * FROM $table WHERE id = ? AND user_id = ?", [$id, $userId])->fetch();
 }
@@ -362,4 +365,149 @@ function fill_rows(PDO $pdo, int $userId, int $carId = 0): array
         FROM fillups f JOIN cars c ON c.id = f.car_id JOIN stations s ON s.id = f.station_id
         WHERE f.user_id = ?' . ($carId ? ' AND f.car_id = ?' : '') . ' ORDER BY f.filled_at, f.odometer_km, f.id',
         $carId ? [$userId, $carId] : [$userId])->fetchAll();
+}
+
+/** Latest odometer reading per vehicle: car_id => ['km' => float, 'date' => 'YYYY-MM-DD']. */
+function latest_odometer_readings(PDO $pdo, int $userId): array
+{
+    $readings = [];
+    foreach (query($pdo, 'SELECT car_id, filled_at, odometer_km FROM fillups WHERE user_id = ? ORDER BY filled_at, odometer_km, id', [$userId])->fetchAll() as $row) {
+        $readings[(int) $row['car_id']] = ['km' => (float) $row['odometer_km'], 'date' => $row['filled_at']];
+    }
+    return $readings;
+}
+
+/**
+ * Every maintenance task of the account with its due status and service history (newest first),
+ * most urgent first. Pass $taskId to load one task.
+ */
+function maintenance_overview(PDO $pdo, int $userId, int $taskId = 0, ?string $today = null): array
+{
+    $today ??= date('Y-m-d');
+    $tasks = query($pdo, 'SELECT t.id, t.car_id, c.name AS car_name, t.name, t.interval_km, t.interval_months, t.notes, t.created_at
+        FROM maintenance_tasks t JOIN cars c ON c.id = t.car_id AND c.user_id = t.user_id
+        WHERE t.user_id = ?' . ($taskId ? ' AND t.id = ?' : ''), $taskId ? [$userId, $taskId] : [$userId])->fetchAll();
+    if (!$tasks) {
+        return [];
+    }
+    $history = [];
+    foreach (query($pdo, 'SELECT id, task_id, done_at, odometer_km, cost, notes FROM maintenance_log WHERE user_id = ?'
+        . ($taskId ? ' AND task_id = ?' : '') . ' ORDER BY done_at DESC, id DESC', $taskId ? [$userId, $taskId] : [$userId])->fetchAll() as $entry) {
+        $history[(int) $entry['task_id']][] = $entry;
+    }
+    $readings = latest_odometer_readings($pdo, $userId);
+    foreach ($tasks as &$task) {
+        $entries = $history[(int) $task['id']] ?? [];
+        $task += maintenance_status($task, $entries[0] ?? null, $readings[(int) $task['car_id']] ?? null, $today);
+        $task['history'] = $entries;
+    }
+    unset($task);
+    return maintenance_sort($tasks);
+}
+
+/** Tasks that are due soon or overdue. */
+function maintenance_due(array $tasks): array
+{
+    return array_values(array_filter($tasks, static fn(array $task): bool => in_array($task['status'], ['soon', 'overdue'], true)));
+}
+
+/** Reads an optional positive distance (in the account's unit) and returns kilometres, or null when empty. */
+function optional_distance(array $units, string $field, string $label): ?float
+{
+    if (trim(input($_POST, $field)) === '') {
+        return null;
+    }
+    return metric_field($units, 'distance', $field, $label, 0.0, 999999999, 5);
+}
+
+function maintenance_date(string $field): string
+{
+    $date = input($_POST, $field);
+    if (!valid_date($date) || $date > date('Y-m-d')) {
+        throw new FormError(t('Enter the service date (today or earlier).'));
+    }
+    return $date;
+}
+
+function maintenance_odometer(array $units, ?float $intervalKm): ?float
+{
+    $odometer = optional_distance($units, 'odometer', 'odometer');
+    if ($odometer === null && $intervalKm !== null) {
+        throw new FormError(t('Enter the odometer reading. This task is due by distance.'));
+    }
+    return $odometer;
+}
+
+/** Validates the posted task and inserts or updates it. A new task also records when it was last done. Returns its ID. */
+function persist_maintenance_task(PDO $pdo, int $userId, array $units, array|false $record): int
+{
+    $car = my_record($pdo, 'car', $userId, id_value($_POST, 'car_id'));
+    if (!$car) {
+        throw new FormError(t('Choose a vehicle.'));
+    }
+    $name = required_text('name', 'a task name', 100);
+    $intervalKm = optional_distance($units, 'interval_distance', 'distance interval');
+    if ($intervalKm !== null) {
+        $intervalKm = round($intervalKm, 3);
+        if ($intervalKm < 1 || $intervalKm > 10000000) {
+            throw new FormError(t('Check the value entered for {field}.', ['field' => t('distance interval')]));
+        }
+    }
+    $months = input($_POST, 'interval_months') === '' ? null : number_input('interval_months', 'time interval', 1, 600);
+    if ($months !== null && floor($months) !== $months) {
+        throw new FormError(t('Enter the time interval in whole months.'));
+    }
+    if ($intervalKm === null && $months === null) {
+        throw new FormError(t('Enter a distance interval, a time interval, or both.'));
+    }
+    $notes = required_text('notes', 'Notes', 500, true);
+    $values = [$car['id'], $name, $intervalKm, $months === null ? null : (int) $months, $notes];
+    if ($record) {
+        query($pdo, 'UPDATE maintenance_tasks SET car_id = ?, name = ?, interval_km = ?, interval_months = ?, notes = ? WHERE id = ? AND user_id = ?',
+            [...$values, $record['id'], $userId]);
+        return (int) $record['id'];
+    }
+    $doneAt = maintenance_date('last_done_at');
+    $odometer = maintenance_odometer($units, $intervalKm);
+    $pdo->beginTransaction();
+    try {
+        query($pdo, 'INSERT INTO maintenance_tasks (car_id, name, interval_km, interval_months, notes, user_id) VALUES (?, ?, ?, ?, ?, ?)', [...$values, $userId]);
+        $id = (int) $pdo->lastInsertId();
+        query($pdo, 'INSERT INTO maintenance_log (user_id, task_id, done_at, odometer_km) VALUES (?, ?, ?, ?)', [$userId, $id, $doneAt, $odometer]);
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
+    }
+    return $id;
+}
+
+/** Records that a task was done. Returns the history entry's ID. */
+function persist_maintenance_done(PDO $pdo, int $userId, array $units, array $task): int
+{
+    $doneAt = maintenance_date('done_at');
+    $odometer = maintenance_odometer($units, $task['interval_km'] === null ? null : (float) $task['interval_km']);
+    $cost = input($_POST, 'cost') === '' ? null : round(number_input('cost', 'cost', 0, 9999999999999), 2);
+    $notes = required_text('notes', 'Notes', 500, true);
+    query($pdo, 'INSERT INTO maintenance_log (user_id, task_id, done_at, odometer_km, cost, notes) VALUES (?, ?, ?, ?, ?, ?)',
+        [$userId, $task['id'], $doneAt, $odometer, $cost, $notes]);
+    return (int) $pdo->lastInsertId();
+}
+
+/** Deletes one history entry. The task's only entry cannot be deleted: it is the baseline for the next due date. */
+function delete_maintenance_entry(PDO $pdo, int $userId, array $entry): void
+{
+    $pdo->beginTransaction();
+    try {
+        query($pdo, 'SELECT id FROM maintenance_tasks WHERE id = ? AND user_id = ? FOR UPDATE', [$entry['task_id'], $userId]);
+        $count = (int) query($pdo, 'SELECT COUNT(*) FROM maintenance_log WHERE task_id = ? AND user_id = ?', [$entry['task_id'], $userId])->fetchColumn();
+        if ($count <= 1) {
+            throw new FormError(t('A task needs at least one service record. Record the correct service first, or delete the task.'));
+        }
+        query($pdo, 'DELETE FROM maintenance_log WHERE id = ? AND user_id = ?', [$entry['id'], $userId]);
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        $pdo->rollBack();
+        throw $exception;
+    }
 }

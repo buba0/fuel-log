@@ -55,6 +55,9 @@ function api_response(PDO $pdo): never
     if ($resource === 'alerts') {
         api_json(['alerts' => api_alerts($pdo, $userId)]);
     }
+    if ($resource === 'maintenance') {
+        api_json(['tasks' => maintenance_overview($pdo, $userId), 'soon_km' => MAINTENANCE_SOON_KM, 'soon_days' => MAINTENANCE_SOON_DAYS]);
+    }
     if ($resource === 'export') {
         $from = input($_GET, 'from');
         $to = input($_GET, 'to');
@@ -146,6 +149,18 @@ function api_response(PDO $pdo): never
     $rowsById = array_column($rows, null, 'id');
     emit_metric('fuel_log_anomaly_count', $base, count(array_filter(fuel_anomalies($rows),
         static fn(array $notice): bool => empty($rowsById[$notice['fill_id']]['anomaly_dismissed']))));
+    // Maintenance: counts by status, and per task 0 = ok, 1 = due soon, 2 = overdue (unknown tasks are omitted).
+    $tasks = maintenance_overview($pdo, (int) $user['id']);
+    foreach (['ok', 'soon', 'overdue', 'unknown'] as $status) {
+        emit_metric('fuel_log_maintenance_tasks', $base + ['status' => $status],
+            count(array_filter($tasks, static fn(array $task): bool => $task['status'] === $status)));
+    }
+    foreach ($tasks as $task) {
+        $labels = $base + ['car_id' => (string) $task['car_id'], 'car' => $task['car_name'], 'task_id' => (string) $task['id'], 'task' => $task['name']];
+        emit_metric('fuel_log_maintenance_status', $labels, ['ok' => 0, 'soon' => 1, 'overdue' => 2][$task['status']] ?? null);
+        emit_metric('fuel_log_maintenance_remaining_km', $labels, $task['remaining_km']);
+        emit_metric('fuel_log_maintenance_remaining_days', $labels, $task['remaining_days']);
+    }
     exit;
 }
 
@@ -164,13 +179,17 @@ function api_write(PDO $pdo, array $user, string $method, string $resource, stri
         'tokens' => ['POST', 'DELETE'],
         'alerts' => ['POST'],
         'recalculate' => ['POST'],
+        'maintenance' => ['POST', 'PUT', 'DELETE'],
+        'maintenance-done' => ['POST'],
+        'maintenance-log' => ['DELETE'],
     ];
     if (!isset($routes[$resource])) { api_json(['error' => 'Unknown write resource.'], 404); }
     if (!in_array($method, $routes[$resource], true)) {
         header('Allow: ' . implode(', ', $routes[$resource]));
         api_json(['error' => 'Method not allowed.'], 405);
     }
-    $needsId = ($method === 'PUT' && $resource !== 'settings') || ($method === 'DELETE' && $resource === 'fillups') || $resource === 'alerts';
+    $needsId = ($method === 'PUT' && $resource !== 'settings') || ($method === 'DELETE' && $resource !== 'tokens')
+        || in_array($resource, ['alerts', 'maintenance-done'], true);
     if ($needsId && !$id) {
         api_json(['error' => $resource === 'fillups' ? 'A valid fill-up ID is required.' : 'A valid ID is required.'], 400);
     }
@@ -184,6 +203,17 @@ function api_write(PDO $pdo, array $user, string $method, string $resource, stri
             $tokenId = input($_GET, 'id');
             if (!revoke_api_token($pdo, $userId, $tokenId)) { api_json(['error' => 'Token not found.'], 404); }
             api_json(['revoked' => $tokenId]);
+        }
+        if ($method === 'DELETE' && $resource === 'maintenance') {
+            $deleted = query($pdo, 'DELETE FROM maintenance_tasks WHERE id = ? AND user_id = ?', [$id, $userId]);
+            if (!$deleted->rowCount()) { api_json(['error' => 'Maintenance task not found.'], 404); }
+            api_json(['deleted' => $id]);
+        }
+        if ($method === 'DELETE' && $resource === 'maintenance-log') {
+            $entry = my_record($pdo, 'maintenance-entry', $userId, $id);
+            if (!$entry) { api_json(['error' => 'Service record not found.'], 404); }
+            delete_maintenance_entry($pdo, $userId, $entry);
+            api_json(['deleted' => $id]);
         }
         if ($resource === 'recalculate') {
             query($pdo, 'UPDATE fillups SET anomaly_dismissed = 0 WHERE user_id = ?', [$userId]);
@@ -213,6 +243,15 @@ function api_write(PDO $pdo, array $user, string $method, string $resource, stri
             case 'tokens':
                 $token = create_api_token($pdo, $userId, input($_POST, 'name'));
                 api_json(['id' => (int) $pdo->lastInsertId(), 'token' => $token], 201);
+            case 'maintenance':
+                $record = $id ? my_record($pdo, 'maintenance-task', $userId, $id) : false;
+                if ($id && !$record) { api_json(['error' => 'Maintenance task not found.'], 404); }
+                $saved = persist_maintenance_task($pdo, $userId, API_UNITS, $record);
+                api_json(['id' => $saved], $record ? 200 : 201);
+            case 'maintenance-done':
+                $task = my_record($pdo, 'maintenance-task', $userId, $id);
+                if (!$task) { api_json(['error' => 'Maintenance task not found.'], 404); }
+                api_json(['id' => persist_maintenance_done($pdo, $userId, API_UNITS, $task)], 201);
             case 'alerts':
                 $action = input($_POST, 'action');
                 review_anomaly($pdo, $userId, $id, $action, input($_POST, 'fingerprint'));

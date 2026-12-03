@@ -19,6 +19,7 @@ function icon(string $name): string
         'money' => '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
         'trend' => '<path d="m3 17 5-5 4 4 8-8m-5 0h5v5"/>',
         'menu' => '<path d="M4 6h16M4 12h16M4 18h16"/>',
+        'wrench' => '<path d="M14.7 6.3a4 4 0 0 0 5 5l-9.4 9.4a2.1 2.1 0 0 1-3-3l9.4-9.4a4 4 0 0 0-2-2Zm0 0L17 4l3 3-2.3 2.3"/>',
         default => '<circle cx="12" cy="12" r="8"/>',
     };
     return '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' . $path . '</svg>';
@@ -67,6 +68,7 @@ function layout_start(array $user, string $page, string $title, string $notice, 
         ['cars', 'Vehicles', 'car', ['cars', 'car']],
         ['stations', 'Stations', 'pin', ['stations', 'station']],
         ['prices', 'Fuel prices', 'money', ['prices']],
+        ['maintenance', 'Maintenance', 'wrench', ['maintenance', 'maintenance-task', 'maintenance-done', 'delete-maintenance-task', 'delete-maintenance-entry']],
         ['settings', 'Preferences', 'settings', ['settings']],
     ];
     html_start($title, $user['theme'] ?? 'system');
@@ -522,6 +524,7 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
 <?php return; endif; ?>
 <?php anomaly_notices($rows, $stats['in_range'], $user); ?>
 <?php if ($dashboard): ?>
+    <?php maintenance_banner(maintenance_due(maintenance_overview($pdo, (int) $user['id'])), $user); ?>
     <?php dashboard_metrics($stats, $user, $rows ? $rows[array_key_last($rows)] : null); ?>
     <div class="content-grid report-grid">
         <section class="panel">

@@ -22,6 +22,14 @@ Fuel Log compares an interval against the vehicle's prior distance-weighted aver
 
 If the later fill-up was entered with an empty tank, Fuel Log may propose a starting level based on the amount of fuel it expected the vehicle to use. The suggestion applies to the **later fill-up**, at arrival before fuel was added. Use your receipt or recollection to check the estimate before applying it. If a fill-up was missed, add the actual record when you have the details. Review, correct, or dismiss the notice from the app.
 
+## Keep track of maintenance
+
+Open **Maintenance** to add service reminders for each vehicle, such as an oil change every 15,000 km or 12 months, or a yearly technical inspection. Enter a distance interval, a time interval, or both; with both, the task is due at whichever comes first. When you add a task, say when it was last done and the odometer reading at the time. The reading is pre-filled from the vehicle's latest fill-up.
+
+Fuel Log compares the next due distance with the vehicle's latest fill-up odometer reading, so keep logging fill-ups to keep reminders current. A task is **due soon** within 1,000 km or 30 days (10% of the interval for short intervals) and **overdue** once the distance or date is reached. Due tasks also appear at the top of the dashboard.
+
+After a service, choose **Mark done** and enter the date, odometer reading and, optionally, the cost and notes. The next due distance and date start from the newest record. If you recorded a service by mistake, open the task and delete that record: the task falls back to the previous one. A task always keeps at least one record.
+
 ## Change display preferences
 
 Open **Preferences** to choose English or Polish, a light or dark theme, or the system theme. You can select metric, US imperial, UK imperial, or custom units. The app tracks one currency per account, initially PLN. Changing the currency code relabels existing amounts without a currency conversion.

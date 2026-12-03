@@ -287,6 +287,49 @@ public final class ApiClient {
         write("POST", "recalculate", null, null);
     }
 
+    /**
+     * Maintenance tasks, most urgent first, each with its server-computed status ("overdue", "soon",
+     * "ok" or "unknown"), due distance and date, what remains, and its service history ("history").
+     */
+    public List<Row> maintenance() throws ApiException {
+        Object value;
+        try {
+            value = get("maintenance", Map.of()).get("tasks");
+        } catch (ApiException ex) {
+            // Servers from before maintenance reminders answer 404 "Unknown resource.".
+            if (ex.status == 404 && ex.getMessage().equals(t("Unknown resource."))) throw outdated();
+            throw ex;
+        }
+        if (!(value instanceof List)) throw outdated();
+        return rows((List<?>) value);
+    }
+
+    /** The service history of a task row from {@link #maintenance()}, newest first. */
+    public static List<Row> history(Row task) {
+        Object value = task.raw("history");
+        return value instanceof List ? rows((List<?>) value) : List.of();
+    }
+
+    /** Adds a task ({@code id} null) or updates one. Distances in km. Returns the task ID. */
+    public String saveMaintenanceTask(String id, Map<String, ?> body) throws ApiException {
+        return Row.of(write(id == null ? "POST" : "PUT", "maintenance", id, body)).text("id");
+    }
+
+    /** Deletes a task and its history. */
+    public void deleteMaintenanceTask(String id) throws ApiException {
+        write("DELETE", "maintenance", id, null);
+    }
+
+    /** Records that a task was done: done_at, odometer (km), cost and notes. */
+    public void markMaintenanceDone(String taskId, Map<String, ?> body) throws ApiException {
+        write("POST", "maintenance-done", taskId, body);
+    }
+
+    /** Deletes one service record. The server refuses to delete a task's only record (422). */
+    public void deleteMaintenanceEntry(String id) throws ApiException {
+        write("DELETE", "maintenance-log", id, null);
+    }
+
     /** A downloaded export file. */
     public static final class Download {
         public final byte[] data;

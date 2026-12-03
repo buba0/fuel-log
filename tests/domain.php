@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/anomalies.php';
+require dirname(__DIR__) . '/src/maintenance.php';
 
 function expectSame(mixed $actual, mixed $expected, string $description): void
 {
@@ -183,3 +184,57 @@ $gifted = fuel_telemetry([
 expectNear($gifted['total_liters'], 30, 'Gifted fuel counts in volume');
 expectNear($gifted['avg_price_per_liter'], 5, 'Gifted fuel excluded from price denominator');
 expectNear($gifted['distance_km'], 100, 'Gifted fuel preserves distance');
+
+// Maintenance reminders.
+expectSame(maintenance_add_months('2026-01-31', 1), '2026-02-28', 'Month end clamps to February');
+expectSame(maintenance_add_months('2028-01-31', 1), '2028-02-29', 'Month end clamps to a leap day');
+expectSame(maintenance_add_months('2026-11-15', 3), '2027-02-15', 'Months roll over the year');
+expectSame(maintenance_add_months('2026-03-31', 12), '2027-03-31', 'Twelve months keeps the day');
+
+$oil = ['interval_km' => '15000.000', 'interval_months' => null];
+$done = ['done_at' => '2026-01-10', 'odometer_km' => '40000.00000'];
+$s = maintenance_status($oil, $done, ['km' => '50000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['due_km'], $s['remaining_km'], $s['status'], $s['due_date']], [55000.0, 5000.0, 'ok', null], 'Distance-only task is ok');
+$s = maintenance_status($oil, $done, ['km' => '54000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['remaining_km'], $s['status']], [1000.0, 'soon'], 'Within 1,000 km is due soon');
+$s = maintenance_status($oil, $done, ['km' => '54000.5', 'date' => '2026-06-01'], '2026-06-05');
+expectSame($s['status'], 'soon', 'Inside the lead is due soon');
+$s = maintenance_status($oil, $done, ['km' => '55000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['remaining_km'], $s['status']], [0.0, 'overdue'], 'Reaching the due distance is overdue');
+$s = maintenance_status(['interval_km' => 2000, 'interval_months' => null], $done, ['km' => 41850, 'date' => '2026-02-01'], '2026-02-02');
+expectSame($s['status'], 'soon', 'Short intervals use a 10% lead (200 km)');
+$s = maintenance_status(['interval_km' => 2000, 'interval_months' => null], $done, ['km' => 41750, 'date' => '2026-02-01'], '2026-02-02');
+expectSame($s['status'], 'ok', 'Outside the 10% lead is ok');
+$s = maintenance_status($oil, $done, null, '2026-06-05');
+expectSame([$s['current_km'], $s['remaining_km'], $s['status']], [40000.0, 15000.0, 'ok'], 'No fill-ups: the service reading is the current distance');
+$s = maintenance_status($oil, ['done_at' => '2026-01-10', 'odometer_km' => null], null, '2026-06-05');
+expectSame([$s['due_km'], $s['status']], [null, 'unknown'], 'Distance-only task without readings is unknown');
+
+$inspection = ['interval_km' => null, 'interval_months' => 12];
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-05-01');
+expectSame([$s['due_date'], $s['remaining_days'], $s['status']], ['2026-07-01', 61, 'ok'], 'Time-only task is ok');
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-06-01');
+expectSame([$s['remaining_days'], $s['status']], [30, 'soon'], 'Within 30 days is due soon');
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-07-01');
+expectSame([$s['remaining_days'], $s['status']], [0, 'overdue'], 'Due date reached is overdue');
+$s = maintenance_status(['interval_km' => null, 'interval_months' => 1], ['done_at' => '2026-01-01', 'odometer_km' => null], null, '2026-01-29');
+expectSame($s['status'], 'soon', 'A one-month interval warns 3 days ahead');
+$s = maintenance_status(['interval_km' => null, 'interval_months' => 1], ['done_at' => '2026-01-01', 'odometer_km' => null], null, '2026-01-28');
+expectSame($s['status'], 'ok', 'A one-month interval is ok 4 days ahead');
+
+$both = ['interval_km' => 15000, 'interval_months' => 12];
+$s = maintenance_status($both, $done, ['km' => 42000, 'date' => '2027-01-01'], '2027-01-11');
+expectSame($s['status'], 'overdue', 'Whichever comes first: time overdue wins');
+$s = maintenance_status($both, $done, ['km' => 54500, 'date' => '2026-03-01'], '2026-03-02');
+expectSame($s['status'], 'soon', 'Whichever comes first: distance soon wins');
+expectSame(maintenance_status($both, null, null, '2026-03-02')['status'], 'unknown', 'No history is unknown');
+
+$sorted = maintenance_sort([
+    ['name' => 'B', 'car_name' => 'X', 'status' => 'ok', 'remaining_days' => 10, 'remaining_km' => null],
+    ['name' => 'A', 'car_name' => 'X', 'status' => 'overdue', 'remaining_days' => -3, 'remaining_km' => null],
+    ['name' => 'C', 'car_name' => 'X', 'status' => 'ok', 'remaining_days' => 5, 'remaining_km' => null],
+    ['name' => 'D', 'car_name' => 'X', 'status' => 'unknown', 'remaining_days' => null, 'remaining_km' => null],
+]);
+expectSame(array_column($sorted, 'name'), ['A', 'C', 'B', 'D'], 'Most urgent maintenance first');
+
+echo "Maintenance checks passed.\n";

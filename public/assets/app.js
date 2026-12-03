@@ -112,6 +112,23 @@ for (const button of document.querySelectorAll('[data-open-dialog]')) {
 for (const button of document.querySelectorAll('[data-close-dialog]')) {
   button.addEventListener('click', () => button.closest('dialog')?.close());
 }
+// Maintenance task form: when the vehicle changes, refill the odometer with that vehicle's latest
+// reading unless the user typed their own value.
+for (const form of document.querySelectorAll('[data-maintenance-form]')) {
+  const car = form.querySelector('[name=car_id]');
+  const odometer = form.querySelector('[name=odometer]');
+  const help = form.querySelector('#odometer-help');
+  if (!car || !odometer) continue;
+  let filled = odometer.value;
+  car.addEventListener('change', () => {
+    const option = car.selectedOptions[0];
+    if (odometer.value === filled) {
+      odometer.value = option?.dataset.reading || '';
+      filled = odometer.value;
+    }
+    if (help) help.textContent = option?.dataset.readingHelp || form.dataset.defaultHelp || '';
+  });
+}
 for (const form of document.querySelectorAll('[data-fill-form]')) {
   const car = form.querySelector('[data-fill-car]');
   const meter = form.querySelector('[data-metering-field]');

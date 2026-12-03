@@ -190,6 +190,7 @@ public final class Tests {
 
     static void api(String url, String token) throws Exception {
         apiParity(url, token);
+        apiMaintenance(url, token);
 
         ApiClient api = new ApiClient(url, token);
         ApiClient.FillForm form = api.fillForm();
@@ -307,6 +308,81 @@ public final class Tests {
     }
 
     /** End-to-end checks of the vehicles, stations, settings, tokens, alerts and export resources. */
+    static void apiMaintenance(String url, String token) throws Exception {
+        ApiClient api = new ApiClient(url, token);
+        List<Row> cars = api.cars();
+        if (cars.isEmpty()) {
+            check("api maintenance needs a vehicle", false);
+            return;
+        }
+        String carId = cars.get(0).id();
+        java.time.LocalDate today = java.time.LocalDate.now();
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("car_id", carId);
+        task.put("name", "Test oil change");
+        task.put("interval_distance", "15000");
+        task.put("interval_months", 12);
+        task.put("last_done_at", today.minusMonths(2).toString());
+        task.put("odometer", "1000");
+        String id = api.saveMaintenanceTask(null, task);
+        Row t = find(api.maintenance(), id);
+        check("api maintenance create", t != null && t.text("name").equals("Test oil change") && t.number("interval_km") == 15000
+            && t.number("interval_months") == 12 && t.number("last_done_km") == 1000 && t.number("due_km") == 16000
+            && t.text("due_date").equals(today.minusMonths(2).plusMonths(12).toString()) && ApiClient.history(t).size() == 1);
+        check("api maintenance status", t != null && java.util.Set.of("ok", "soon", "overdue").contains(t.text("status")));
+
+        Map<String, Object> done = new LinkedHashMap<>();
+        done.put("done_at", today.toString());
+        apiError("api maintenance done needs odometer", 422, () -> api.markMaintenanceDone(id, done));
+        done.put("odometer", "999999");
+        done.put("cost", "120.5");
+        done.put("notes", "5W-30");
+        api.markMaintenanceDone(id, done);
+        t = find(api.maintenance(), id);
+        List<Row> history = t == null ? List.of() : ApiClient.history(t);
+        check("api maintenance done", history.size() == 2 && history.get(0).text("done_at").equals(today.toString())
+            && history.get(0).number("cost") == 120.5 && t.number("last_done_km") == 999999 && t.text("status").equals("ok")
+            && t.number("remaining_days") > 300);
+        Map<String, Object> future = new LinkedHashMap<>(done);
+        future.put("done_at", today.plusDays(2).toString());
+        apiError("api maintenance rejects future date", 422, () -> api.markMaintenanceDone(id, future));
+
+        api.deleteMaintenanceEntry(history.get(0).id());
+        t = find(api.maintenance(), id);
+        check("api maintenance delete record restores baseline", t != null && ApiClient.history(t).size() == 1 && t.number("last_done_km") == 1000);
+        String only = ApiClient.history(t).get(0).id();
+        apiError("api maintenance keeps the last record", 422, () -> api.deleteMaintenanceEntry(only));
+
+        Map<String, Object> edit = new LinkedHashMap<>();
+        edit.put("car_id", carId);
+        edit.put("name", "Test inspection");
+        edit.put("interval_months", 1);
+        api.saveMaintenanceTask(id, edit);
+        t = find(api.maintenance(), id);
+        check("api maintenance update", t != null && t.text("name").equals("Test inspection") && t.number("interval_km") == null
+            && t.text("status").equals("overdue") && t.number("remaining_days") < 0);
+        edit.remove("interval_months");
+        apiError("api maintenance needs an interval", 422, () -> api.saveMaintenanceTask(id, edit));
+
+        api.deleteMaintenanceTask(id);
+        check("api maintenance delete task", find(api.maintenance(), id) == null);
+        apiError("api maintenance delete missing", 404, () -> api.deleteMaintenanceTask(id));
+        apiError("api maintenance done missing", 404, () -> api.markMaintenanceDone(id, done));
+    }
+
+    private interface ApiCall {
+        void run() throws ApiClient.ApiException;
+    }
+
+    private static void apiError(String name, int status, ApiCall call) {
+        try {
+            call.run();
+            check(name + " (expected HTTP " + status + ")", false);
+        } catch (ApiClient.ApiException ex) {
+            check(name + " (got " + ex.status + ": " + ex.getMessage() + ")", ex.status == status);
+        }
+    }
+
     static void apiParity(String url, String token) throws Exception {
         ApiClient api = new ApiClient(url, token);
         String suffix = Long.toString(System.nanoTime() % 100000);

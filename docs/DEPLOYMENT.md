@@ -108,3 +108,5 @@ The [one-command installer](../scripts/install-ubuntu.sh) targets fresh Ubuntu 2
 For subsequent upgrades follow the manual upgrade procedure above; rerunning setup is not an updater. Logs are in the normal package/systemd, Nginx and PHP-FPM logs.
 
 Apply `database/migrations/004-api-tokens.sql` before deploying multiple-token support. This additive table keeps existing personal and Grafana tokens valid. Fresh installations already include it in schema.sql.
+
+Apply `database/migrations/005-maintenance.sql` **before** switching to a release with maintenance reminders. It adds the `maintenance_tasks` and `maintenance_log` tables. The dashboard and the metrics endpoint read them, so a release without the tables returns errors. The existing application account's SELECT, INSERT, UPDATE and DELETE grant covers the new tables. Fresh installations already include them in schema.sql.
