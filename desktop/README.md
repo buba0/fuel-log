@@ -138,6 +138,11 @@ Both filters apply to the Dashboard and Fill-ups tabs. The selected period is re
 | Alt+S | Focus the search field |
 | Esc | Close a dialog |
 | Ctrl+Q | Exit |
+| Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A (⌘ on macOS) | Copy, cut, paste, select all in any text field |
+
+Every text field also has a right-click menu with **Cut**, **Copy**, **Paste** and **Select All**. In the token field, Copy and Cut are always disabled so the token cannot be copied back out.
+
+Nimbus binds clipboard keys to Ctrl only, so on macOS ⌘C/⌘V would otherwise do nothing. The app adds ⌘ versions of all Ctrl text-editing keys at startup (`TextEditing.java`).
 
 ## Settings and token storage
 
@@ -223,6 +228,7 @@ All sources are in `src/fuellog/` (one package, about 3,000 lines):
 | `Config.java` | Settings file and owner-only token file |
 | `Fmt.java` | Locale-aware formatting and lenient decimal parsing |
 | `Form.java` | Two-column dialog layout helper |
+| `TextEditing.java` | ⌘ clipboard shortcuts on macOS and the right-click Cut/Copy/Paste menu |
 | `Icons.java` | App icon drawn in code (no image resources) |
 | `I18n.java` | English strings with a Polish translation table |
 
@@ -245,6 +251,7 @@ The delete request targets `index.php` explicitly, as the iOS app does, so web s
 
 | Message | What to check |
 | --- | --- |
+| Can't paste the token | Use right-click → **Paste**, or Ctrl+V (⌘V on macOS). Versions before 1.0.1 had no right-click menu and ignored ⌘V on macOS. |
 | *Your API token was rejected* | The token was revoked or mistyped. Create a new token in the web app and paste it in Connection settings. |
 | *The server tried to redirect the request* | Use the final address, for example `https://` instead of `http://`, or add a trailing `/` or the sub-path. |
 | *Use HTTPS for non-local servers* | Plain HTTP is accepted only for LAN addresses. Use HTTPS, or a local name such as `*.home` or `*.local`. |
