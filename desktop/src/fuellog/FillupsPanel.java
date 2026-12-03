@@ -40,6 +40,7 @@ public final class FillupsPanel extends JPanel {
     private final TableRowSorter<Model> sorter = new TableRowSorter<>(model);
     private final JTextField search = new JTextField(22);
     private final JLabel count = new JLabel();
+    private final JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     private final JButton details = new JButton(t("Details…"));
     private final JButton edit = new JButton(t("Edit…"));
     private final JButton delete = new JButton(t("Delete…"));
@@ -110,7 +111,6 @@ public final class FillupsPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         JPanel top = new JPanel(new BorderLayout());
-        JPanel searchPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JLabel searchLabel = new JLabel(t("Search:"));
         searchLabel.setLabelFor(search);
         searchLabel.setDisplayedMnemonic(KeyEvent.VK_S);
@@ -276,6 +276,12 @@ public final class FillupsPanel extends JPanel {
         count.setText(shown == model.rows.size() ? String.format(t("%d fill-ups"), shown)
             : String.format(t("%d of %d fill-ups"), shown, model.rows.size()));
         updateButtons();
+    }
+
+    /** Adds a control after the fill-up count, such as the filters button. */
+    public void addSearchTool(java.awt.Component tool) {
+        searchPanel.add(javax.swing.Box.createHorizontalStrut(6));
+        searchPanel.add(tool);
     }
 
     public void focusSearch() {

@@ -1,8 +1,14 @@
 # Builds and tests the desktop client on Windows, macOS and Linux, packages it with a bundled
-# Java runtime: a Windows installer (.msi) and portable .zip, macOS disk images (.dmg) for Apple silicon
-# and Intel, and a Linux .tar.gz, and checks that an installed older build updates itself to the new
-# package. Packages are kept as workflow artifacts; pushing a tag such as
+# Java runtime: a Windows installer (.msi) and portable .zip, macOS disk images (.dmg) for Intel and,
+# on releases, Apple silicon, and a Linux .tar.gz, and checks that an installed older build updates
+# itself to the new package. Packages are kept as workflow artifacts; pushing a tag such as
 # desktop-v1.3.2 also attaches them to a GitHub release.
+#
+# GitHub's Apple silicon runners are often unavailable (the job waits about 15 minutes and fails
+# without starting). That job therefore runs only for release tags and never blocks the release:
+# if it fails, the release is published without the Apple silicon disk image. Apple silicon copies
+# then offer that version through the releases page instead of installing it, and the Intel disk
+# image runs there under Rosetta.
 name: Desktop packages
 
 on:
@@ -22,18 +28,11 @@ jobs:
   package:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Windows x64
-            os: windows-latest
-          - name: macOS Apple silicon
-            os: macos-latest
-          - name: macOS Intel
-            os: macos-15-intel
-          - name: Linux x64
-            os: ubuntu-latest
+        include: ${{ fromJSON(startsWith(github.ref, 'refs/tags/desktop-v') && '[{"name":"Windows x64","os":"windows-latest","optional":false},{"name":"macOS Intel","os":"macos-15-intel","optional":false},{"name":"Linux x64","os":"ubuntu-latest","optional":false},{"name":"macOS Apple silicon (optional)","os":"macos-latest","optional":true}]' || '[{"name":"Windows x64","os":"windows-latest","optional":false},{"name":"macOS Intel","os":"macos-15-intel","optional":false},{"name":"Linux x64","os":"ubuntu-latest","optional":false}]') }}
     defaults:
       run:
         shell: bash
