@@ -316,7 +316,14 @@ public final class MainWindow extends JFrame {
         JMenuItem shortcuts = new JMenuItem(t("Keyboard shortcuts"));
         shortcuts.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0));
         shortcuts.addActionListener(e -> Shortcuts.show(this));
+        JMenuItem updates = new JMenuItem(t("Check for updates…"));
+        updates.addActionListener(e -> UpdateDialogs.checkNow(this, config, this::saveBounds));
+        javax.swing.JCheckBoxMenuItem autoUpdates = new javax.swing.JCheckBoxMenuItem(t("Check for updates automatically"), UpdateDialogs.automatic(config));
+        autoUpdates.addActionListener(e -> config.put("update_auto", Boolean.toString(autoUpdates.isSelected())));
         help.add(shortcuts);
+        help.addSeparator();
+        help.add(updates);
+        help.add(autoUpdates);
         help.addSeparator();
         help.add(about);
 
@@ -1112,6 +1119,7 @@ public final class MainWindow extends JFrame {
     /** Opens the window and, on first run, the connection dialog. */
     public void start() {
         setVisible(true);
+        UpdateDialogs.checkAutomatically(this, config, this::saveBounds);
         if (client == null && config.server().isEmpty()) {
             SwingUtilities.invokeLater(this::openConnection);
         }

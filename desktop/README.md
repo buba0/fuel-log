@@ -11,6 +11,7 @@ It covers everything the web app does: fill-ups (add, edit, delete, export), veh
 ## Contents
 
 - [Install](#install)
+- [Updates](#updates)
 - [Requirements](#requirements)
 - [Build](#build)
 - [Run](#run)
@@ -45,6 +46,30 @@ The packages are not signed with a paid code-signing certificate, so the first s
 To uninstall, use **Settings → Apps** on Windows, or move the app to the Bin on macOS. Your settings and token stay in the settings folder (see [Settings and token storage](#settings-and-token-storage)).
 
 The plain `fuel-log-desktop.jar` still works everywhere with Java 17 or newer (see [Run](#run)).
+
+## Updates
+
+Since 1.4.0 the app checks for a newer desktop release when it starts, at most once a day. You can also check at any time with **Help → Check for updates…**. When a new version is available, it shows the release notes and offers three choices:
+
+- **Install and restart**: downloads the package for your system, checks it, and closes the app. The new version is installed and the app starts again on its own.
+- **Skip this version**: no more automatic reminders until a newer version comes out. A manual check still offers it.
+- **Later**: asks again on the next automatic check, a day later.
+
+How the update is installed depends on how you installed the app:
+
+| Installed from | What the update does |
+| --- | --- |
+| Windows `.msi` | Runs the new `.msi` with a progress bar (no questions, no administrator rights). It replaces the old version in place. |
+| macOS `.dmg`, app in Applications or another folder you can write to | Replaces `Fuel Log.app` with the one from the new disk image. The old copy is kept until the new one is in place, and restored if anything fails. |
+| Linux `.tar.gz` in a folder you can write to | Replaces the `Fuel Log` folder the same way. |
+| Portable Windows `.zip`, a read-only folder, or the app run straight from the disk image | Downloads the new package, checks it and shows it in its folder, so you can install it yourself. |
+| `java -jar fuel-log-desktop.jar` | Opens the releases page. |
+
+Every download is checked against the SHA-256 checksum that GitHub publishes for the release file. A file that does not match is deleted and nothing is installed. The download is kept in the `updates` subfolder of the settings folder, which only your user can write to, together with a short log (`update-log.txt`) of the last installation.
+
+Turn off automatic checks with **Help → Check for updates automatically**. The automatic check sends one request to `api.github.com` with the app version in the `User-Agent` header and nothing else. Your server address, token and data are never sent. To check a fork's releases instead, set `FUEL_LOG_UPDATE_URL` to its releases API address, for example `https://api.github.com/repos/<owner>/<repo>/releases`.
+
+Versions before 1.4.0 have no updater. Install 1.4.0 once by hand from the releases page; later versions arrive automatically.
 
 ## Requirements
 
@@ -277,7 +302,8 @@ Settings are stored in a per-user folder:
 
 Files:
 
-- `settings.properties`: server address, units, the last known account language, selected period and window position. It contains no secrets.
+- `settings.properties`: server address, units, the last known account language, selected period, window position and the update settings (`update_auto`, `update_last_check`, `update_skipped`). It contains no secrets.
+- `updates/`: the last downloaded update and its installation log (see [Updates](#updates)).
 - `token`: the API token on its own. On Linux and macOS the folder is created with mode `0700` and the file with `0600`, so only your user can read them. On Windows the file's access list is reduced to a single full-control entry for your account. The token is written to a temporary file and moved into place, so an interrupted save cannot leave a half-written token.
 
 **Why not the system keychain?** Java has no built-in, cross-platform keychain API, and using one would need native code or a third-party library. The token is therefore protected by file permissions, which is the same approach SSH keys and most CLI tools use. Anyone with administrator access, or with access to your user account or its backups, can read it. If that is a concern, revoke the token in the web app (Preferences → API access), or use **File → Disconnect** when you are done.
@@ -288,6 +314,7 @@ Files:
 - **Redirects are never followed.** A redirect, such as http→https or a missing trailing slash, is reported as an error, so the token is never sent to another address. Fix the address instead.
 - TLS certificates are validated by the Java runtime. There is no option to skip validation. For a private CA, import its certificate into the Java trust store, or run Java with `-Djavax.net.ssl.trustStore=…`.
 - The token field masks its input, and the token is never written to logs or to `settings.properties`.
+- Update checks talk only to GitHub (or `FUEL_LOG_UPDATE_URL`) over HTTPS, never send the token, and install only files whose SHA-256 checksum matches the one GitHub publishes. A release without a published checksum is not installed.
 - Requests time out after 20 seconds, and connecting times out after 10 seconds.
 - Responses from an older request are discarded if a newer one has started, so quickly changing filters can never show stale data.
 
@@ -314,7 +341,10 @@ The test runner (`test/fuellog/Tests.java`) uses no libraries and covers:
 - server address validation (local versus public, HTTP versus HTTPS, credentials and query strings)
 - settings and token persistence, file permissions and token format checks
 - the Polish translation table, including matching `%d`/`%s` placeholders, and a check that every UI string has a translation
-- the odometer estimate and price statistics.
+- the odometer estimate and price statistics
+- the updater: version ordering, picking the newest published desktop release, package names per platform, how each kind of installation is updated, quoting of paths with spaces and apostrophes in the install scripts, verified, cancelled and rejected downloads from a local server, and the Linux folder swap run for real.
+
+`packaging/update-test.sh` goes further, and the Desktop packages workflow runs it on Windows, macOS and Linux. It packages the same sources as version 1.0.0 and installs that package the way a user would (with `msiexec` on Windows, by copying the app out of the disk image on macOS, by unpacking on Linux). Then it lets the installed copy update itself to the current package with its own updater, and checks that the new version is installed and started again. The script calls the app's `--install-update <file> --restart` option, which exists for this test.
 
 **End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, download CSV and Excel exports, and create, complete, edit and delete a maintenance task on the first vehicle (the task is deleted again). The Excel export needs PHP's `zip` extension on the server.
 
@@ -357,10 +387,12 @@ All sources are in `src/fuellog/` (one package, about 6,700 lines):
 | `Mnemonics.java` | Automatic, unique Alt+letter mnemonics for menus, buttons and form labels |
 | `Shortcuts.java` | Help → Keyboard shortcuts (F1) reference |
 | `TextEditing.java` | ⌘ clipboard shortcuts on macOS and the right-click Cut/Copy/Paste menu |
+| `Updater.java` | Update check against GitHub releases, package choice, verified download, install scripts per platform |
+| `UpdateDialogs.java` | Help → Check for updates, the daily check, the update prompt and download progress |
 | `Icons.java` | App icon drawn in code (no image resources) |
 | `I18n.java` | English strings with a Polish translation table |
 
-`packaging/package.sh` and `packaging/IconExport.java` build the native packages (see [Native packages](#native-packages)).
+`packaging/package.sh` and `packaging/IconExport.java` build the native packages, and `packaging/update-test.sh` tests updating an installed package (see [Native packages](#native-packages)).
 
 Network calls run on `SwingWorker` background threads. The UI is only touched on the event dispatch thread.
 
@@ -396,5 +428,8 @@ Write requests target `index.php` explicitly, as the iOS app does, so web server
 | *Server returned HTTP 404/500…* | The address does not point at Fuel Log, or the server has an error. Open the same address in a browser. |
 | *Update the server to support native fill-up entry* | Deploy a server release that includes the native fill-up API, and apply its migrations. |
 | *This feature needs a newer Fuel Log server* | The server predates the API for that feature (vehicles, stations, preferences, tokens, alerts and export since 1.2.0; maintenance since 1.3.0). Deploy the current server release and apply its migrations. |
+| *GitHub is limiting update checks* | GitHub allows 60 update checks an hour from one internet address. Wait an hour, or turn off automatic checks on shared networks. |
+| The update did not install | The reason is in `updates/update-log.txt` in the settings folder. Download the package from the releases page and install it by hand. |
+| *This copy of the app cannot replace itself* | The app runs from a portable copy, a read-only folder or the disk image (macOS). Move the app to Applications, or install the downloaded package yourself. |
 | *Could not reach the server* | DNS, firewall, VPN or a certificate problem. The detail after the colon comes from Java. |
 | The window is tiny or blurry on a HiDPI screen | Run with `-Dsun.java2d.uiScale=2` (Linux) or set the display scaling for `java.exe` (Windows). |
