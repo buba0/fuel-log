@@ -11,12 +11,12 @@ sudo apt-get install nginx php8.3-fpm php8.3-cli php8.3-mysql php8.3-zip mysql-c
 
 ### Create the database and application account
 
-As a MySQL 8 administrator, create the database and a dedicated application account. Replace `10.0.0.42` with the application server address or hostname that MySQL sees. MySQL returns the randomly generated password, which goes in the protected app config.
+As a MySQL 8 administrator, create the database and a dedicated application account. Replace `192.0.2.42` with the application server address or hostname that MySQL sees. MySQL returns the randomly generated password, which goes in the protected app config.
 
 ```sql
 CREATE DATABASE fuel_log CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'fuel_log'@'10.0.0.42' IDENTIFIED BY RANDOM PASSWORD;
-GRANT SELECT, INSERT, UPDATE, DELETE ON fuel_log.* TO 'fuel_log'@'10.0.0.42';
+CREATE USER 'fuel_log'@'192.0.2.42' IDENTIFIED BY RANDOM PASSWORD;
+GRANT SELECT, INSERT, UPDATE, DELETE ON fuel_log.* TO 'fuel_log'@'192.0.2.42';
 ```
 
 From the checkout, import the schema with an administrator account. Replace `DB_HOST` and `DB_ADMIN` in the database commands.

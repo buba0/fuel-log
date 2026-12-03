@@ -49,3 +49,11 @@ The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look 
 ```sh
 cd desktop && ./build.sh && java -jar build/fuel-log-desktop.jar
 ```
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and checks, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
+## License
+
+Fuel Log is released under the [MIT License](LICENSE). The bundled IBM Plex fonts are licensed under the [SIL Open Font License 1.1](public/assets/fonts/OFL.txt).
