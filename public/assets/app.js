@@ -157,7 +157,7 @@ for (const form of document.querySelectorAll('[data-fill-form]')) {
   });
 }
 
-/* Background network graph (shared with buba.info.pl). Decorative only:
+/* Background network graph. Decorative only:
    starts when the browser is idle, pauses in hidden tabs, stays still with
    prefers-reduced-motion, and follows the user's theme preference. */
 (() => {
