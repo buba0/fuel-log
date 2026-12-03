@@ -150,11 +150,11 @@ To replace a saved token, paste a new one in the same dialog. Leave the field em
 - **Between fill-ups**: average distance and interval in days, plus best and worst economy.
 - **Fuel economy chart**: one coloured series per vehicle, with a legend. Hover over a point to see the vehicle, date, economy and station. Click a point to open that fill-up. The axis title shows which direction is better (lower L/100 km, higher mpg).
 
-### Filters (toolbar)
+### Filters
 
 - **Period**: Lifetime, Last 30, 90 or 365 days, This year, or **Custom…**, which asks for a start and end date. This is sent to the server as `from` and `to` (`YYYY-MM-DD`), so all statistics are recalculated on the server exactly as on the web dashboard.
 - **Vehicle**: All vehicles or one vehicle (`car_id`). The list comes from your account's vehicles.
-- **Filters…** (Ctrl+Shift+F, or View → Filter fill-ups…): station, fuel type, kind of fill-up (with an alert, with estimated values, gifted fuel, paid fuel), and minimum and maximum fuel added, price per unit and total paid, in the display units. When filters are active the button reads **Filters (n)…** in bold and its tooltip lists them. **Clear filters** in the dialog, or View → Clear fill-up filters, removes them.
+- **Filters…**, next to the fill-up count on the Fill-ups tab (or Ctrl+Shift+F, or View → Filter fill-ups… from any tab): station, fuel type, kind of fill-up (with an alert, with estimated values, gifted fuel, paid fuel), and minimum and maximum fuel added, price per unit and total paid, in the display units. When filters are active the button reads **Filters (n)…** in bold and its tooltip lists them. **Clear filters** in the dialog, or View → Clear fill-up filters, removes them.
 
 The filters apply to the Dashboard, Fill-ups and Fuel prices tabs and to exports. The server applies them, so the totals and averages cover only the matching fill-ups, while each fill-up's distance and economy are still measured from the vehicle's previous fill-up. The selected period, including a custom range, is remembered between runs. The fill-up filters are not: they reset when the app starts or connects to another account. Fill-up filters need a server from the same release; an older server shows *This feature needs a newer Fuel Log server* instead of unfiltered data.
 

@@ -126,6 +126,9 @@ public final class MainWindow extends JFrame {
 
         dashboard = new DashboardPanel(this::showDetails);
         fillups = new FillupsPanel(this::showDetails, this::editFill, this::confirmDelete, this::exportFillups);
+        filterButton.addActionListener(e -> chooseFillupFilter());
+        fillups.addSearchTool(filterButton);
+        updateFilterButton();
         vehicles = vehiclesPanel();
         stations = stationsPanel();
         prices = new PricesPanel();
@@ -403,11 +406,6 @@ public final class MainWindow extends JFrame {
             if (!updatingVehicles) refresh();
         });
         bar.add(vehicle);
-        bar.add(Box.createHorizontalStrut(8));
-        filterButton.addActionListener(e -> chooseFillupFilter());
-        filterButton.setFocusable(false);
-        bar.add(filterButton);
-        updateFilterButton();
         bar.add(Box.createHorizontalGlue());
         return bar;
     }
@@ -718,7 +716,7 @@ public final class MainWindow extends JFrame {
         return fillupFilter.active() ? summary + ", " + fillupFilter.describe(snapshot == null ? "" : snapshot.currency) : summary;
     }
 
-    /** View → Filter fill-ups and the toolbar button. */
+    /** View → Filter fill-ups and the Filters button on the Fill-ups tab. */
     private void chooseFillupFilter() {
         if (client == null) return;
         FillupFilter chosen = FilterDialogs.fillupFilter(this, fillupFilter, stationRows == null ? List.of() : stationRows, config.units(),
