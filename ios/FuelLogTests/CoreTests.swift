@@ -189,3 +189,19 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(body["reported_consumption"].isNull)
     }
 }
+
+final class StringsTests: XCTestCase {
+    override func tearDown() { UserDefaults.standard.removeObject(forKey: AppLanguage.key) }
+
+    func testPolishTranslationsAndFormats() {
+        UserDefaults.standard.set("pl", forKey: AppLanguage.key)
+        XCTAssertEqual(L("Settings"), "Ustawienia")
+        XCTAssertEqual(L("Fill-ups"), "Tankowania")
+        XCTAssertEqual(L("Filters are applied (%d)", 3), "Zastosowano filtry (3)")
+        XCTAssertEqual(L("Server returned HTTP 500"), "Serwer zwrócił HTTP 500")
+        XCTAssertTrue(L("%@%% better than average", "5").contains("5%"))
+        UserDefaults.standard.set("en", forKey: AppLanguage.key)
+        XCTAssertEqual(L("Settings"), "Settings")
+        XCTAssertEqual(L("%d fill-ups", 2), "2 fill-ups")
+    }
+}
