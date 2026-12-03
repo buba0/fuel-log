@@ -1,6 +1,8 @@
 package fuellog;
 
+import javax.swing.AbstractAction;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.ToolTipManager;
 import javax.swing.UIManager;
 import java.awt.BasicStroke;
@@ -12,6 +14,10 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
+import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Ellipse2D;
@@ -61,6 +67,8 @@ public final class EconomyChart extends JPanel {
     private Units units = Units.METRIC;
     private Consumer<Row> onSelect = r -> { };
     private Point2 hover;
+    /** True when {@link #hover} was chosen with the keyboard, so its details are drawn in the chart. */
+    private boolean keyboard;
 
     public EconomyChart() {
         setPreferredSize(new Dimension(600, 260));
@@ -70,6 +78,7 @@ public final class EconomyChart extends JPanel {
             @Override
             public void mouseMoved(MouseEvent e) {
                 Point2 p = nearest(e.getPoint());
+                if (p != null) keyboard = false;
                 if (p != hover) {
                     hover = p;
                     repaint();
@@ -79,12 +88,14 @@ public final class EconomyChart extends JPanel {
 
             @Override
             public void mouseExited(MouseEvent e) {
+                if (keyboard) return;
                 hover = null;
                 repaint();
             }
 
             @Override
             public void mouseClicked(MouseEvent e) {
+                requestFocusInWindow();
                 Point2 p = nearest(e.getPoint());
                 if (p != null) onSelect.accept(p.fill);
             }
@@ -92,6 +103,61 @@ public final class EconomyChart extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
         getAccessibleContext().setAccessibleName(t("Fuel economy chart"));
+        setFocusable(true);
+        bind(KeyEvent.VK_LEFT, "previous", () -> move(-1));
+        bind(KeyEvent.VK_RIGHT, "next", () -> move(1));
+        bind(KeyEvent.VK_UP, "previous-up", () -> move(-1));
+        bind(KeyEvent.VK_DOWN, "next-down", () -> move(1));
+        bind(KeyEvent.VK_HOME, "first", () -> moveTo(0));
+        bind(KeyEvent.VK_END, "last", () -> moveTo(points.size() - 1));
+        bind(KeyEvent.VK_ENTER, "open", this::openHover);
+        bind(KeyEvent.VK_SPACE, "open-space", this::openHover);
+        bind(KeyEvent.VK_ESCAPE, "clear", () -> {
+            hover = null;
+            keyboard = false;
+            repaint();
+        });
+        addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusGained(FocusEvent e) {
+                if (hover == null && !points.isEmpty()) moveTo(points.size() - 1);
+                repaint();
+            }
+
+            @Override
+            public void focusLost(FocusEvent e) {
+                if (keyboard) hover = null;
+                keyboard = false;
+                repaint();
+            }
+        });
+    }
+
+    private void bind(int key, String name, Runnable action) {
+        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke(key, 0), name);
+        getActionMap().put(name, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                action.run();
+            }
+        });
+    }
+
+    private void move(int delta) {
+        if (points.isEmpty()) return;
+        int index = hover == null ? (delta > 0 ? -1 : points.size()) : points.indexOf(hover);
+        moveTo(Math.max(0, Math.min(points.size() - 1, index + delta)));
+    }
+
+    private void moveTo(int index) {
+        if (index < 0 || index >= points.size()) return;
+        hover = points.get(index);
+        keyboard = true;
+        repaint();
+    }
+
+    private void openHover() {
+        if (hover != null) onSelect.accept(hover.fill);
     }
 
     public void setOnSelect(Consumer<Row> onSelect) {
@@ -103,6 +169,7 @@ public final class EconomyChart extends JPanel {
         points.clear();
         colors.clear();
         hover = null;
+        keyboard = false;
         for (Row f : fills) {
             Double economy = units.economy(f.number("calculated_consumption_l_100km"));
             LocalDate date = f.date();
@@ -246,6 +313,35 @@ public final class EconomyChart extends JPanel {
             g.setColor(background != null ? background : Color.WHITE);
             g.setStroke(new BasicStroke(1.5f));
             g.draw(dot);
+        }
+        // Details of the point chosen with the keyboard (the mouse uses a tooltip instead).
+        if (keyboard && hover != null) {
+            String[] lines = {hover.car, Fmt.date(hover.date), Fmt.withUnit(hover.value, units.economy), hover.fill.text("station_name")};
+            g.setFont(base);
+            int lineHeight = fm.getHeight();
+            int boxW = 0;
+            for (String line : lines) boxW = Math.max(boxW, fm.stringWidth(line));
+            boxW += 16;
+            int boxH = lineHeight * lines.length + 10;
+            int bx = (int) Math.round(hover.x) + 12;
+            int by = (int) Math.round(hover.y) - boxH - 8;
+            if (bx + boxW > getWidth() - 4) bx = (int) Math.round(hover.x) - boxW - 12;
+            if (by < 4) by = (int) Math.round(hover.y) + 12;
+            g.setColor(new Color(255, 255, 225));
+            g.fillRoundRect(bx, by, boxW, boxH, 8, 8);
+            g.setColor(new Color(0x9E9E9E));
+            g.setStroke(new BasicStroke(1f));
+            g.drawRoundRect(bx, by, boxW, boxH, 8, 8);
+            g.setColor(Color.BLACK);
+            for (int i = 0; i < lines.length; i++) {
+                g.setFont(i == 0 ? base.deriveFont(Font.BOLD) : base);
+                g.drawString(lines[i], bx + 8, by + 5 + fm.getAscent() + i * lineHeight);
+            }
+        }
+        if (isFocusOwner()) {
+            g.setColor(UIManager.getColor("nimbusFocus") != null ? UIManager.getColor("nimbusFocus") : new Color(0x73A4D1));
+            g.setStroke(new BasicStroke(2f));
+            g.drawRect(1, 1, getWidth() - 3, getHeight() - 3);
         }
         // Legend (top right)
         g.setFont(base);

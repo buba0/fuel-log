@@ -26,6 +26,8 @@ public final class Tests {
         config();
         polish();
         shortcuts();
+        mnemonics();
+        translationsComplete();
         String url = System.getenv("FUEL_LOG_TEST_URL");
         String token = System.getenv("FUEL_LOG_TEST_TOKEN");
         if (url != null && token != null) {
@@ -263,5 +265,42 @@ public final class Tests {
             check("idempotent", TextEditing.addPlatformShortcuts(map, meta) == 0);
             check("no-op when shortcut is ctrl", TextEditing.addPlatformShortcuts(map, java.awt.event.InputEvent.CTRL_DOWN_MASK) == 0);
         });
+    }
+
+    private static void mnemonics() {
+        check("mnemonic word start", Mnemonics.pick("Add fill-up", new java.util.HashSet<>()) == 0);
+        check("mnemonic next word", Mnemonics.pick("Add fill-up", new java.util.HashSet<>(java.util.Set.of('A'))) == 4);
+        check("mnemonic any letter", Mnemonics.pick("Ab", new java.util.HashSet<>(java.util.Set.of('A'))) == 1);
+        check("mnemonic skips non-ascii", Mnemonics.pick("Łódź", new java.util.HashSet<>()) == 2);
+        check("mnemonic none left", Mnemonics.pick("AB", new java.util.HashSet<>(java.util.Set.of('A', 'B'))) == -1);
+        javax.swing.JMenuBar bar = new javax.swing.JMenuBar();
+        javax.swing.JMenu file = new javax.swing.JMenu("File");
+        javax.swing.JMenu fill = new javax.swing.JMenu("Fill");
+        file.add(new javax.swing.JMenuItem("Save"));
+        file.add(new javax.swing.JMenuItem("Search"));
+        bar.add(file);
+        bar.add(fill);
+        Mnemonics.assign(bar);
+        check("menu mnemonics unique", file.getMnemonic() == 'F' && fill.getMnemonic() == 'I');
+        check("menu item mnemonics unique", file.getItem(0).getMnemonic() == 'S' && file.getItem(1).getMnemonic() == 'E');
+    }
+
+    /** Every t("...") literal in the sources has a Polish translation. */
+    private static void translationsComplete() throws Exception {
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile("\\bt\\(\"((?:[^\"\\\\]|\\\\.)*)\"\\)");
+        Map<String, String> table = I18n.polishTable();
+        java.nio.file.Path src = java.nio.file.Path.of("src", "fuellog");
+        int found = 0;
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(src)) {
+            for (java.nio.file.Path f : (Iterable<java.nio.file.Path>) files::iterator) {
+                java.util.regex.Matcher m = p.matcher(java.nio.file.Files.readString(f));
+                while (m.find()) {
+                    found++;
+                    String key = m.group(1).replace("\\\"", "\"");
+                    if (!table.containsKey(key)) check("polish translation for: " + key + " (" + f.getFileName() + ")", false);
+                }
+            }
+        }
+        check("translation scan found strings (" + found + ")", found > 100);
     }
 }

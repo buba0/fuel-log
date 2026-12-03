@@ -160,6 +160,8 @@ public final class FillupsPanel extends JPanel {
             }
         });
         table.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "delete");
+        // Mac keyboards label Backspace "delete".
+        table.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0), "delete");
         table.getActionMap().put("delete", new javax.swing.AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -173,6 +175,28 @@ public final class FillupsPanel extends JPanel {
         delete.addActionListener(e -> {
             Row r = selected();
             if (r != null) onDelete.accept(r);
+        });
+        // Esc clears the search; Down or Enter moves into the table.
+        search.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "clear-search");
+        search.getActionMap().put("clear-search", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (search.getText().isEmpty()) {
+                    table.requestFocusInWindow();
+                } else {
+                    search.setText("");
+                }
+            }
+        });
+        search.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), "to-table");
+        search.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "to-table");
+        search.getActionMap().put("to-table", new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (table.getRowCount() == 0) return;
+                if (table.getSelectedRow() < 0) table.setRowSelectionInterval(0, 0);
+                table.requestFocusInWindow();
+            }
         });
         search.getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -234,6 +258,11 @@ public final class FillupsPanel extends JPanel {
         count.setText(shown == model.rows.size() ? String.format(t("%d fill-ups"), shown)
             : String.format(t("%d of %d fill-ups"), shown, model.rows.size()));
         updateButtons();
+    }
+
+    public void focusSearch() {
+        search.requestFocusInWindow();
+        search.selectAll();
     }
 
     private Row selected() {

@@ -31,6 +31,23 @@ final class Form extends JPanel {
         return label;
     }
 
+    /** A row with an arbitrary left-hand component instead of a text label. */
+    void pair(JComponent left, JComponent right) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.gridy = row;
+        c.anchor = GridBagConstraints.WEST;
+        c.insets = new Insets(3, 0, 3, 16);
+        add(left, c);
+        c = new GridBagConstraints();
+        c.gridx = 1;
+        c.gridy = row++;
+        c.weightx = 1;
+        c.anchor = GridBagConstraints.WEST;
+        c.insets = new Insets(3, 0, 3, 0);
+        add(right, c);
+    }
+
     JLabel add(String label, JComponent field) {
         JLabel l = new JLabel(label);
         l.setLabelFor(field);

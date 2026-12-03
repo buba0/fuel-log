@@ -83,6 +83,12 @@ final class DetailsDialog {
         dialog.getRootPane().setDefaultButton(close);
         dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW);
+        Runnable deleteAction = delete::doClick;
+        dialog.getRootPane().registerKeyboardAction(e -> deleteAction.run(), KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.getRootPane().registerKeyboardAction(e -> deleteAction.run(), KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW);
+        Mnemonics.assign(dialog.getContentPane(), java.util.Set.of());
         dialog.pack();
         dialog.setMinimumSize(dialog.getSize());
         dialog.setLocationRelativeTo(owner);

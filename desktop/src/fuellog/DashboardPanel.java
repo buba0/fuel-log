@@ -82,7 +82,7 @@ public final class DashboardPanel extends JPanel {
         chart.setOnSelect(onSelect);
         chart.setBorder(BorderFactory.createLineBorder(border()));
         chartPanel.add(chart, BorderLayout.CENTER);
-        JLabel hint = new JLabel(t("Hover a point for details; click it to open the fill-up."));
+        JLabel hint = new JLabel(t("Hover a point for details; click it to open the fill-up. Keyboard: Tab to the chart, ← → to move, Enter to open."));
         hint.setFont(hint.getFont().deriveFont(hint.getFont().getSize2D() - 1f));
         chartPanel.add(hint, BorderLayout.SOUTH);
         column.add(chartPanel, BorderLayout.CENTER);
@@ -165,5 +165,9 @@ public final class DashboardPanel extends JPanel {
         JLabel label = values.get(key);
         label.setText(text);
         label.setToolTipText(titles.get(key).getText() + ": " + text);
+    }
+
+    public void focusChart() {
+        chart.requestFocusInWindow();
     }
 }

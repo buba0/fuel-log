@@ -106,6 +106,11 @@ final class AddFillDialog {
             dialog.getContentPane().add(form, BorderLayout.CENTER);
             dialog.getContentPane().add(buttons, BorderLayout.SOUTH);
             dialog.getRootPane().setDefaultButton(save);
+            int shortcut = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+            for (KeyStroke k : new KeyStroke[] {KeyStroke.getKeyStroke(KeyEvent.VK_S, shortcut), KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, shortcut)}) {
+                dialog.getRootPane().registerKeyboardAction(e -> { if (save.isEnabled()) save.doClick(); }, k, JComponent.WHEN_IN_FOCUSED_WINDOW);
+            }
+            Mnemonics.assign(dialog.getContentPane(), java.util.Set.of());
             dialog.getRootPane().registerKeyboardAction(e -> { if (cancel.isEnabled()) dialog.dispose(); },
                 KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
             dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);

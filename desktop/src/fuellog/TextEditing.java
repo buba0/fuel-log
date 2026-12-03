@@ -23,7 +23,7 @@ import static fuellog.I18n.t;
  * Makes copy and paste work everywhere.
  *
  * <p>Nimbus binds clipboard keys to Ctrl, so on macOS ⌘C/⌘V/⌘X/⌘A do nothing. This adds the
- * platform shortcut key (⌘ on macOS, Ctrl elsewhere) to every text input map, and gives all text
+ * platform shortcut key (⌘ on macOS, Ctrl elsewhere) to every input map, and gives all text
  * fields a right-click menu with Cut, Copy, Paste and Select All.
  */
 final class TextEditing {
@@ -41,13 +41,13 @@ final class TextEditing {
         }, AWTEvent.MOUSE_EVENT_MASK);
     }
 
-    /** Adds shortcut-key copies of all Ctrl bindings in every text input map. Returns how many were added. */
+    /** Adds shortcut-key copies of all Ctrl bindings in every input map (text fields, tables, lists…). Returns how many were added. */
     static int addPlatformShortcuts(UIDefaults defaults) {
         int mask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         int added = 0;
         List<Object> keys = new ArrayList<>(defaults.keySet());
         for (Object key : keys) {
-            if (!(key instanceof String) || !((String) key).endsWith(".focusInputMap")) continue;
+            if (!(key instanceof String) || !((String) key).contains("InputMap")) continue;
             Object value = defaults.get(key);
             if (!(value instanceof InputMap)) continue;
             added += addPlatformShortcuts((InputMap) value, mask);
