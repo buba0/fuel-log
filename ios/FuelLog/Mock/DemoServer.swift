@@ -49,24 +49,30 @@ final class DemoServer: Transport {
         var random: UInt64 = 42
         func next() -> Double { random = random &* 6364136223846793005 &+ 1442695040888963407; return Double(random >> 33) / Double(1 << 31) }
         var odometer = [1: 61_200.0, 2: 18_400.0]
+        var tankLiters = [1: 30.0, 2: 20.0]
         var id = 1
-        // About fourteen months of history ending a few days ago, alternating vehicles.
+        // About fourteen months of history ending a few days ago, alternating vehicles. The tank level
+        // before each fill-up follows from the fuel used since the previous one, so economy stays realistic.
         for step in stride(from: 420, through: 3, by: -7) {
             let carId = step % 14 == 0 ? 2 : 1
             let car = cars[carId - 1]
             let day = Day.adding(days: -step - Int(next() * 3), to: today)!
-            let economy = carId == 1 ? 6.4 + next() * 1.4 : 4.1 + next() * 0.9
+            let month = Double(Int(day.dropFirst(5).prefix(2)) ?? 1)
+            let winter = cos((month - 1) / 12 * 2 * .pi) * 0.5 + 0.5
+            let economy = carId == 1 ? 6.2 + winter * 0.9 + next() * 0.5 : 4.1 + winter * 0.6 + next() * 0.3
             let distance = (carId == 1 ? 430 : 520) + next() * 160
             odometer[carId]! += distance
-            let tank = (6 + next() * 18).rounded()
-            let liters = min(car.capacity * (1 - tank / 100), distance * economy / 100 + next())
-            let month = Double(Int(day.dropFirst(5).prefix(2)) ?? 1)
+            let used = distance * economy / 100
+            let percent = max(2, ((tankLiters[carId]! - used) / car.capacity * 100).rounded())
+            let before = car.capacity * percent / 100
+            let liters = ((car.capacity * (0.88 + next() * 0.1) - before) * 100).rounded() / 100
+            tankLiters[carId] = before + liters
             var price = 6.05 + 0.35 * sin(month / 2) + next() * 0.3 + (step < 120 ? 0.25 : 0)
             let station = 1 + Int(next() * 4) % 4
             if station == 3 { price += 0.18 }
             if station == 4 { price -= 0.08 }
-            var row = FillRow(id: id, carId: carId, stationId: station, date: day, liters: (liters * 100).rounded() / 100,
-                              price: (price * 1000).rounded() / 1000, odometer: (odometer[carId]! * 10).rounded() / 10, tankPercent: tank)
+            var row = FillRow(id: id, carId: carId, stationId: station, date: day, liters: liters,
+                              price: (price * 1000).rounded() / 1000, odometer: (odometer[carId]! * 10).rounded() / 10, tankPercent: percent)
             if id == 9 { row.price = 0 }
             if id == 17 { row.estimatedOdometer = true }
             if carId == 2 && id % 3 == 0 { row.reported = (economy * 10).rounded() / 10 }
@@ -75,12 +81,7 @@ final class DemoServer: Transport {
         }
         // A fill-up whose interval economy stands out, so the alerts screen has something to review.
         let octavia = fills.indices.filter { fills[$0].carId == 1 && fills[$0].date < Day.adding(days: -30, to: today)! }
-        if octavia.count > 3 {
-            let before = octavia[octavia.count - 2], flagged = octavia[octavia.count - 1]
-            fills[before].tankPercent = 55
-            fills[before].liters = 22
-            fills[flagged].tankPercent = 2
-        }
+        if let flagged = octavia.last { fills[flagged].tankPercent = max(0, fills[flagged].tankPercent - 30) }
         let lastKm = { (car: Int) in self.fills.filter { $0.carId == car }.map(\.odometer).max() ?? 0 }
         tasks = [
             TaskRow(id: 1, carId: 1, name: "Oil change", intervalKm: 15_000, intervalMonths: 12, notes: "5W-30, filter"),
@@ -453,7 +454,7 @@ final class DemoServer: Transport {
         }
     }
 
-    /// Fill-ups whose interval economy is at least 35% above the vehicle's average.
+    /// Fill-ups whose interval economy is at least 20% above the vehicle's average.
     private func alerts() -> [Alert] {
         let items = computed()
         var result: [Alert] = []
@@ -466,7 +467,7 @@ final class DemoServer: Transport {
             let averageDays = days.reduce(0, +) / Double(max(1, days.count))
             let fingerprint = String(format: "%016llx", UInt64(truncatingIfNeeded: rows.map { $0.row.id &* 31 &+ Int($0.row.odometer) }.reduce(7, &+)))
             for (index, item) in rows.enumerated() where index > 0 {
-                guard let economy = item.economy, economy > average * 1.3, !item.row.dismissed else { continue }
+                guard let economy = item.economy, economy > average * 1.2, !item.row.dismissed else { continue }
                 result.append(Alert(fillId: item.row.id, carId: car.id, date: item.row.date, previous: rows[index - 1].row.id, current: economy, average: average,
                                     days: item.days ?? 0, averageDays: averageDays, suggested: min(100, item.row.tankPercent + 25), fingerprint: fingerprint,
                                     carName: car.name, stationName: station(item.row.stationId)?.name ?? ""))

@@ -225,26 +225,40 @@ struct ExportSheet: View {
                 } footer: {
                     Text(L("The file matches the current Fill-ups view and uses your account's units and currency."))
                 }
-                Section {
-                    if let file {
-                        ShareLink(item: file) {
-                            Label(L("Share %@", file.lastPathComponent), systemImage: "square.and.arrow.up.fill").fontWeight(.semibold)
-                        }
-                        .transition(.scale.combined(with: .opacity))
-                        .accessibilityIdentifier("share-export")
-                    } else {
-                        Button { download() } label: {
-                            HStack {
-                                Label(busy ? L("Preparing…") : L("Prepare file"), systemImage: "arrow.down.doc.fill").fontWeight(.semibold)
-                                Spacer()
-                                if busy { ProgressView() }
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    if let error { Text(error).foregroundStyle(.red).font(.footnote).multilineTextAlignment(.center) }
+                    Group {
+                        if let file {
+                            ShareLink(item: file) {
+                                Label(L("Share %@", file.lastPathComponent), systemImage: "square.and.arrow.up.fill")
+                                    .lineLimit(1)
+                                    .frame(maxWidth: .infinity)
                             }
+                            .accessibilityIdentifier("share-export")
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        } else {
+                            Button { download() } label: {
+                                HStack {
+                                    if busy { ProgressView().tint(.white) }
+                                    Label(busy ? L("Preparing…") : L("Prepare file"), systemImage: "arrow.down.doc.fill")
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .disabled(busy)
+                            .accessibilityIdentifier("prepare-export")
                         }
-                        .disabled(busy)
-                        .accessibilityIdentifier("prepare-export")
                     }
-                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .padding(.vertical, 15)
+                    .background(Theme.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .buttonStyle(PressableStyle())
                 }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(.bar)
             }
             .navigationTitle(L("Export fill-ups"))
             .navigationBarTitleDisplayMode(.inline)
