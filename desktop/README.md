@@ -34,7 +34,7 @@ Ready-made packages include their own Java runtime, so you do not need to instal
 | --- | --- | --- |
 | Windows 10/11 (x64) | `Fuel-Log-<version>.msi` | Installs for the current user only, so no administrator rights are needed. Adds a Start menu entry and, if you choose, a desktop shortcut. A newer `.msi` replaces the older version. |
 | Windows (portable) | `Fuel-Log-<version>-windows.zip` | Unzip anywhere and run `Fuel Log\Fuel Log.exe`. |
-| macOS 12+ on Apple silicon | `Fuel-Log-<version>-arm64.dmg` | Open the disk image and drag **Fuel Log** to Applications. |
+| macOS 12+ on Apple silicon | `Fuel-Log-<version>-arm64.dmg` | Open the disk image and drag **Fuel Log** to Applications. If a release has no Apple silicon image, use the Intel one, which runs under Rosetta. |
 | macOS 12+ on Intel | `Fuel-Log-<version>-x64.dmg` | Same as above. |
 | Linux (x64) | `Fuel-Log-<version>-linux-x64.tar.gz` | Unpack and run `Fuel Log/bin/Fuel Log`. |
 
@@ -107,7 +107,7 @@ cd desktop
 packaging/package.sh   # results in build/dist
 ```
 
-The script builds the jar, draws the icons (`packaging/IconExport.java` writes `.png`, `.ico` and `.icns` files from `Icons.java`), and makes a trimmed Java runtime of about 45 MB with `jlink`. That runtime has only the modules the app needs: `java.desktop`, `java.net.http`, elliptic-curve TLS, locale data for Polish formats and accessibility. On Windows it then builds the `.msi` and `.zip`, on macOS an ad hoc signed `.app` inside a `.dmg`, and on Linux a `.tar.gz`. The GitHub Actions workflow runs the tests and this script on Windows, macOS (Apple silicon and Intel) and Linux for every pull request that changes `desktop/`. A `desktop-v*` tag also publishes the packages as a release.
+The script builds the jar, draws the icons (`packaging/IconExport.java` writes `.png`, `.ico` and `.icns` files from `Icons.java`), and makes a trimmed Java runtime of about 45 MB with `jlink`. That runtime has only the modules the app needs: `java.desktop`, `java.net.http`, elliptic-curve TLS, locale data for Polish formats and accessibility. On Windows it then builds the `.msi` and `.zip`, on macOS an ad hoc signed `.app` inside a `.dmg`, and on Linux a `.tar.gz`. The GitHub Actions workflow runs the tests and this script on Windows, macOS (Intel) and Linux for every pull request that changes `desktop/`. A `desktop-v*` tag also tries an Apple silicon build and publishes the packages as a release. GitHub's Apple silicon runners are often unavailable, so that build never blocks a release: if it fails, the release goes out without the Apple silicon image, and Apple silicon copies of the app offer that version through the releases page instead of installing it.
 
 ## Run
 
