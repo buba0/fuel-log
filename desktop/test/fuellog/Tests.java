@@ -337,12 +337,14 @@ public final class Tests {
             && win.contains("Start-Process -FilePath 'C:\\Users\\Ann O''Neil\\AppData\\Local\\Fuel Log\\Fuel Log.exe'"));
         check("windows script without restart", !Updater.windowsScript(1, java.nio.file.Path.of("a.msi"), java.nio.file.Path.of("b.exe"), java.nio.file.Path.of("l"), false).contains("b.exe"));
 
+        java.nio.file.Path appRoot = java.nio.file.Path.of("/opt/Fuel Log"); // rendered with \\ on Windows
+        String appLibs = appRoot.resolve("lib").resolve("app").toString();
         java.util.Map<String, String> env = new java.util.HashMap<>(java.util.Map.of("_JPACKAGE_LAUNCHER", "0",
-            "LD_LIBRARY_PATH", ":/opt/Fuel Log/lib/app:/usr/lib/extra", "HOME", "/home/a"));
-        Updater.cleanEnvironment(env, java.nio.file.Path.of("/opt/Fuel Log"));
-        check("launcher environment cleaned", !env.containsKey("_JPACKAGE_LAUNCHER") && env.get("LD_LIBRARY_PATH").equals("/usr/lib/extra") && env.get("HOME").equals("/home/a"));
-        java.util.Map<String, String> env2 = new java.util.HashMap<>(java.util.Map.of("LD_LIBRARY_PATH", ":/opt/Fuel Log/lib/app"));
-        Updater.cleanEnvironment(env2, java.nio.file.Path.of("/opt/Fuel Log"));
+            "LD_LIBRARY_PATH", ":" + appLibs + ":/usr/lib/extra", "HOME", "/home/a"));
+        Updater.cleanEnvironment(env, appRoot);
+        check("launcher environment cleaned", !env.containsKey("_JPACKAGE_LAUNCHER") && "/usr/lib/extra".equals(env.get("LD_LIBRARY_PATH")) && env.get("HOME").equals("/home/a"));
+        java.util.Map<String, String> env2 = new java.util.HashMap<>(java.util.Map.of("LD_LIBRARY_PATH", ":" + appLibs));
+        Updater.cleanEnvironment(env2, appRoot);
         check("launcher library path removed", !env2.containsKey("LD_LIBRARY_PATH"));
 
         // Verified download from a local server.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # End-to-end test of the self-updater, run after package.sh on each platform (see the Desktop
-# packages workflow). It builds the same sources as an older version, installs that package the way a
+# packages workflow). It builds the same sources as version 1.0.0, installs that package the way a
 # user would, then lets the installed app replace itself with the current package through its own
 # update code (--install-update) and checks that the new version is installed and was started again.
 # Needs a display (xvfb-run on Linux CI) for the restarted app.
@@ -8,7 +8,8 @@ set -eu
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n 's/.*VERSION = "\([0-9.]*\)".*/\1/p' src/fuellog/FuelLogDesktop.java)
-OLD=0.9.0
+# macOS app versions cannot start with 0.
+OLD=1.0.0
 T=$(pwd)/build/update-test
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) OS=windows ;;
