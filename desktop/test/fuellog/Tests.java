@@ -29,6 +29,7 @@ public final class Tests {
         mnemonics();
         translationsComplete();
         updater();
+        fillupFilters();
         String url = System.getenv("FUEL_LOG_TEST_URL");
         String token = System.getenv("FUEL_LOG_TEST_TOKEN");
         if (url != null && token != null) {
@@ -195,6 +196,7 @@ public final class Tests {
 
     static void api(String url, String token) throws Exception {
         apiParity(url, token);
+        apiFilters(url, token);
         apiMaintenance(url, token);
         apiLanguage(url, token);
 
@@ -413,6 +415,73 @@ public final class Tests {
                 && !java.nio.file.Files.exists(app.resolveSibling("Fuel Log.old")) && !java.nio.file.Files.exists(archive));
             check("swap script logged", java.nio.file.Files.readString(base.resolve("log.txt")).contains("Updated"));
         }
+    }
+
+    /** Fill-up filters: the query sent to the server, validation and unit changes. */
+    static void fillupFilters() {
+        check("no filter", !FillupFilter.NONE.active() && FillupFilter.NONE.query().isEmpty());
+        FillupFilter f = new FillupFilter("7", "Shell", "diesel", "paid", new Double[] {20.0, 40.5, null, null, null, 300.0}, Units.US);
+        check("filter count", f.count() == 5);
+        Map<String, String> q = f.query();
+        check("filter query", "7".equals(q.get("station_id")) && "diesel".equals(q.get("fuel_type")) && "paid".equals(q.get("flag"))
+            && "20".equals(q.get("min_volume")) && "40.5".equals(q.get("max_volume")) && "300".equals(q.get("max_total"))
+            && "us".equals(q.get("range_units")) && !q.containsKey("min_price"));
+        check("no range units without ranges", !new FillupFilter("7", "S", "", "", new Double[6], Units.UK).query().containsKey("range_units"));
+        FillupFilter metric = f.in(Units.METRIC);
+        check("ranges follow display units", Math.abs(metric.min(0) - Units.US.volumeToLiters(20)) < 1e-9 && metric.max(2) == 300.0 && metric.units == Units.METRIC);
+        check("same units unchanged", f.in(Units.US) == f);
+        boolean rejected;
+        try {
+            new FillupFilter("", "", "", "", new Double[] {5.0, 4.0, null, null, null, null}, Units.METRIC);
+            rejected = false;
+        } catch (IllegalArgumentException ex) {
+            rejected = true;
+        }
+        check("min above max rejected", rejected);
+        try {
+            new FillupFilter("", "", "", "", new Double[] {null, null, -1.0, null, null, null}, Units.METRIC);
+            rejected = false;
+        } catch (IllegalArgumentException ex) {
+            rejected = true;
+        }
+        check("negative bound rejected", rejected);
+        check("filter description", f.describe("PLN").startsWith("Shell · ") && f.describe("PLN").contains("PLN"));
+    }
+
+    /** The server applies fill-up filters to statistics, lists and exports, and rejects bad ones. */
+    static void apiFilters(String url, String token) throws Exception {
+        ApiClient api = new ApiClient(url, token);
+        ApiClient.Snapshot all = api.snapshot(null, null, null);
+        String station = all.fillups.get(0).text("station_id");
+        FillupFilter byStation = new FillupFilter(station, all.fillups.get(0).text("station_name"), "", "", new Double[6], Units.METRIC);
+        ApiClient.Snapshot one = api.snapshot(null, null, null, byStation);
+        boolean onlyThat = !one.fillups.isEmpty();
+        long expected = 0;
+        for (Row r : all.fillups) if (r.text("station_id").equals(station)) expected++;
+        for (Row r : one.fillups) onlyThat &= r.text("station_id").equals(station);
+        check("api station filter", onlyThat && one.fillups.size() == expected);
+        check("api filtered statistics", one.statistics.number("fill_count").intValue() == expected
+            && (expected == all.fillups.size() || one.statistics.number("total_paid") < all.statistics.number("total_paid")));
+        // A filter keeps each fill-up's distance: compare with the unfiltered list.
+        boolean distances = true;
+        for (Row r : one.fillups) {
+            for (Row a : all.fillups) {
+                if (a.id().equals(r.id())) distances &= java.util.Objects.equals(a.number("calculated_distance_km"), r.number("calculated_distance_km"));
+            }
+        }
+        check("api filter keeps distances", distances);
+        double minLiters = Double.MAX_VALUE;
+        for (Row r : all.fillups) minLiters = Math.min(minLiters, r.number("liters"));
+        double bound = Units.US.volume(minLiters);
+        FillupFilter small = new FillupFilter("", "", "", "", new Double[] {null, Math.round(bound * 100) / 100.0, null, null, null, null}, Units.US);
+        ApiClient.Snapshot smallest = api.snapshot(null, null, null, small);
+        check("api range in US gallons", !smallest.fillups.isEmpty() && smallest.fillups.size() < all.fillups.size());
+        ApiClient.Download csv = api.export("csv", null, null, null, "date_desc", "en", byStation);
+        long lines = new String(csv.data, java.nio.charset.StandardCharsets.UTF_8).lines().filter(l -> !l.isBlank()).count();
+        check("api filtered export", lines == expected + 1);
+        check("api gifted filter", api.snapshot(null, null, null, new FillupFilter("", "", "", "gifted", new Double[6], Units.METRIC)).fillups.stream()
+            .allMatch(r -> r.number("price_per_liter") == 0));
+        apiError("api invalid station filter", 400, () -> api.snapshot(null, null, null, new FillupFilter("x", "", "", "", new Double[6], Units.METRIC)));
     }
 
     /** Every t("...") literal in the sources has a Polish translation. */

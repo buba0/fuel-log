@@ -70,8 +70,15 @@ function api_response(PDO $pdo): never
         }
         // Column headings follow the requested language, defaulting to the account's language.
         set_language(input($_GET, 'lang', $user['language'] ?? 'en'));
-        $stats = fuel_telemetry(fill_rows($pdo, $userId, id_value($_GET, 'car_id')), $from ?: null, $to ?: null);
+        // API ranges are metric (litres, price per litre) unless range_units names the us or uk preset.
+        try {
+            [$stats] = filtered_telemetry($pdo, $userId, $_GET, api_range_units($_GET), $from ?: null, $to ?: null);
+        } catch (FilterError $ex) {
+            api_json(['error' => $ex->getMessage()], 400);
+        }
         $stats['in_range'] = sort_fillup_history($stats['in_range'], input($_GET, 'sort', 'date_desc'));
+        // Tells clients that this server applied the fill-up filters (older servers ignore them).
+        header('X-Fuel-Log-Filters: 1');
         export_fillups($stats, $user, $format);
     }
     if ($resource !== '') { api_json(['error' => 'Unknown resource.'], 404); }
@@ -83,10 +90,13 @@ function api_response(PDO $pdo): never
         echo json_encode(['error' => 'Invalid ISO date range.']);
         exit;
     }
-    $rows = fill_rows($pdo, (int) $user['id'], id_value($_GET, 'car_id'));
-    $stats = fuel_telemetry($rows, $from ?: null, $to ?: null);
     $format = input($_GET, 'format', 'json');
     if ($format === 'json') {
+        try {
+            [$stats, $filters] = filtered_telemetry($pdo, (int) $user['id'], $_GET, api_range_units($_GET), $from ?: null, $to ?: null);
+        } catch (FilterError $ex) {
+            api_json(['error' => $ex->getMessage()], 400);
+        }
         foreach ($stats['in_range'] as &$row) {
             unset($row['consumption_l_100km'], $row['user_id']);
         }
@@ -94,7 +104,8 @@ function api_response(PDO $pdo): never
         header('Content-Type: application/json');
         echo json_encode(['version' => 1, 'user' => $user['username'], 'currency' => $user['currency'],
             'units' => ['distance' => 'km', 'volume' => 'L', 'economy' => 'L/100 km'],
-            'statistics' => array_diff_key($stats, ['in_range' => true]), 'fillups' => $stats['in_range']],
+            'statistics' => array_diff_key($stats, ['in_range' => true]), 'fillups' => $stats['in_range'],
+            'filters' => fillup_filter_summary($filters)],
             JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         exit;
     }
@@ -104,6 +115,9 @@ function api_response(PDO $pdo): never
         echo '{"error":"Choose json or metrics."}';
         exit;
     }
+    // Metrics ignore the fill-up filters so the Grafana series stay complete.
+    $rows = fill_rows($pdo, (int) $user['id'], id_value($_GET, 'car_id'));
+    $stats = fuel_telemetry($rows, $from ?: null, $to ?: null);
     header('Content-Type: text/plain; version=0.0.4; charset=utf-8');
     $base = ['user' => $user['username'], 'currency' => $user['currency']];
     emit_metrics($stats, $base + ['car_id' => 'all', 'car' => 'All vehicles']);

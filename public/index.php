@@ -102,7 +102,13 @@ try {
             message_page('Record unavailable', 'Choose a valid action.');
             exit;
         }
-        $stats = fuel_telemetry(fill_rows($pdo, $userId, id_value($_GET, 'car_id')), $from ?: null, $to ?: null);
+        try {
+            [$stats] = filtered_telemetry($pdo, $userId, $_GET, units_for($user), $from ?: null, $to ?: null);
+        } catch (FilterError $ex) {
+            http_response_code(422);
+            message_page('Record unavailable', $ex->getMessage());
+            exit;
+        }
         $stats['in_range'] = sort_fillup_history($stats['in_range'], input($_GET, 'sort', 'date_desc'));
         export_fillups($stats, $user, input($_GET, 'format', 'csv'));
     }

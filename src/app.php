@@ -6,6 +6,7 @@ require_once __DIR__ . '/domain.php';
 require_once __DIR__ . '/i18n.php';
 require_once __DIR__ . '/anomalies.php';
 require_once __DIR__ . '/maintenance.php';
+require_once __DIR__ . '/filters.php';
 
 final class FormError extends RuntimeException {}
 
@@ -361,10 +362,32 @@ function revoke_api_token(PDO $pdo, int $userId, string $tokenId): bool
 
 function fill_rows(PDO $pdo, int $userId, int $carId = 0): array
 {
-    return query($pdo, 'SELECT f.*, c.name AS car_name, s.name AS station_name
+    return query($pdo, 'SELECT f.*, c.name AS car_name, c.fuel_type, s.name AS station_name
         FROM fillups f JOIN cars c ON c.id = f.car_id JOIN stations s ON s.id = f.station_id
         WHERE f.user_id = ?' . ($carId ? ' AND f.car_id = ?' : '') . ' ORDER BY f.filled_at, f.odometer_km, f.id',
         $carId ? [$userId, $carId] : [$userId])->fetchAll();
+}
+
+/** API range units: metric by default, or the us/uk preset named by range_units. Throws FilterError. */
+function api_range_units(array $source): array
+{
+    $preset = input($source, 'range_units', 'metric');
+    if (!in_array($preset, ['metric', 'us', 'uk'], true)) {
+        throw new FilterError('Choose metric, us or uk range units.');
+    }
+    return fuel_unit_presets()[$preset];
+}
+
+/**
+ * Statistics for the vehicle (car_id), dates and fill-up filters in $source. Ranges are read in
+ * $units. Returns [statistics, filters]; throws FilterError for invalid filters.
+ */
+function filtered_telemetry(PDO $pdo, int $userId, array $source, array $units, ?string $from, ?string $to): array
+{
+    $filters = fillup_filters($source, $units);
+    $rows = fill_rows($pdo, $userId, id_value($source, 'car_id'));
+    $alerts = $filters['flag'] === 'alert' ? fillup_alert_ids($rows) : [];
+    return [fuel_telemetry($rows, $from, $to, fillup_filter_predicate($filters, $alerts)), $filters];
 }
 
 /** Latest odometer reading per vehicle: car_id => ['km' => float, 'date' => 'YYYY-MM-DD']. */

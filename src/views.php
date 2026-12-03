@@ -489,8 +489,25 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
     }
     $invalidDates = ($from !== '' && !valid_date($from)) || ($to !== '' && !valid_date($to))
         || ($from !== '' && $to !== '' && $from > $to);
-    $rows = $invalidDates ? [] : fill_rows($pdo, (int) $user['id'], $carId);
-    $stats = fuel_telemetry($rows, $from ?: null, $to ?: null);
+    $units = units_for($user);
+    $stationOptions = ['' => t('All stations')];
+    foreach (query($pdo, 'SELECT id, name, location FROM stations WHERE user_id = ? ORDER BY name, location, id', [(int) $user['id']])->fetchAll() as $station) {
+        $stationOptions[$station['id']] = $station['name'] . ($station['location'] ? ' · ' . $station['location'] : '');
+    }
+    $filterError = '';
+    try {
+        $filters = fillup_filters($_GET, $units);
+        if ($filters['station_id'] && !isset($stationOptions[$filters['station_id']])) {
+            throw new FilterError('Choose a valid station.');
+        }
+    } catch (FilterError $ex) {
+        $filterError = $ex->getMessage();
+        $filters = fillup_no_filters($units);
+    }
+    $filterQuery = fillup_filter_query($filters);
+    $rows = $invalidDates || $filterError ? [] : fill_rows($pdo, (int) $user['id'], $carId);
+    $stats = fuel_telemetry($rows, $from ?: null, $to ?: null,
+        fillup_filter_predicate($filters, $filters['flag'] === 'alert' ? fillup_alert_ids($rows) : []));
     $sortOptions = [
         'date_desc' => 'Newest first', 'date_asc' => 'Oldest first', 'distance_desc' => 'Longest distance',
         'economy_asc' => 'Most efficient first', 'economy_desc' => 'Least efficient first', 'paid_desc' => 'Highest amount paid',
@@ -499,7 +516,12 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
     if (!isset($sortOptions[$sort])) {
         $sort = 'date_desc';
     }
-    $rangeFilters = ($carId ? ['car_id' => $carId] : []) + (!$dashboard && $sort !== 'date_desc' ? ['sort' => $sort] : []);
+    $rangeFilters = ($carId ? ['car_id' => $carId] : []) + $filterQuery + (!$dashboard && $sort !== 'date_desc' ? ['sort' => $sort] : []);
+    $volumeUnit = unit_label($units['volume']);
+    $priceUnit = $user['currency'] . '/' . unit_label($units['price']);
+    $rangeLabels = ['volume' => [t('Fuel added') . ' (' . $volumeUnit . ')', 'decimal'], 'price' => [t('Price') . ' (' . $priceUnit . ')', 'decimal'],
+        'total' => [t('Paid') . ' (' . $user['currency'] . ')', 'decimal']];
+    $moreFilters = fillup_filter_count($filters);
     $add = action_link('New fill-up', 'fill', style: 'primary', glyph: 'plus');
     page_heading($dashboard ? 'Dashboard' : 'Fill-up history',
         $dashboard ? 'Fuel economy, spending and mileage for your vehicles.' : '', $add);
@@ -516,11 +538,30 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
         <?php field('from', 'From', $from, ['type' => 'date']); ?>
         <?php field('to', 'To', $to, ['type' => 'date']); ?>
         <?php if (!$dashboard): ?><?php select_field('sort', 'Sort by', $sort, array_map('t', $sortOptions)); ?><?php endif ?>
+        <details class="more-filters"<?= $moreFilters || $filterError ? ' open' : '' ?>>
+            <summary><?= e($moreFilters ? t('More filters ({count})', ['count' => $moreFilters]) : t('More filters')) ?></summary>
+            <div class="more-filters-grid">
+                <?php select_field('station_id', 'Station', $filters['station_id'] ? (string) $filters['station_id'] : '', $stationOptions); ?>
+                <?php select_field('fuel_type', 'Fuel type', $filters['fuel_type'], ['' => t('All fuel types')] + array_map('t', FILLUP_FUEL_TYPES)); ?>
+                <?php select_field('flag', 'Show', $filters['flag'], ['' => t('All fill-ups')] + array_map('t', FILLUP_FLAGS)); ?>
+                <?php foreach ($rangeLabels as $name => [$label]): ?>
+                <fieldset class="range-field">
+                    <legend><?= e($label) ?></legend>
+                    <input name="min_<?= e($name) ?>" value="<?= e($filterQuery['min_' . $name] ?? '') ?>" inputmode="decimal" placeholder="<?= e(t('Min')) ?>" aria-label="<?= e($label . ' ' . t('Min')) ?>">
+                    <span aria-hidden="true">–</span>
+                    <input name="max_<?= e($name) ?>" value="<?= e($filterQuery['max_' . $name] ?? '') ?>" inputmode="decimal" placeholder="<?= e(t('Max')) ?>" aria-label="<?= e($label . ' ' . t('Max')) ?>">
+                </fieldset>
+                <?php endforeach ?>
+            </div>
+        </details>
         <button class="button button-secondary" type="submit"><?= e(t('Apply filters')) ?></button><?= action_link('Clear filters', $page) ?>
     </form>
 </section>
 <?php if ($invalidDates): ?>
     <div class="notice notice-error" role="alert"><?= e(t('Enter a valid date range with the start on or before the end.')) ?></div>
+<?php return; endif; ?>
+<?php if ($filterError): ?>
+    <div class="notice notice-error" role="alert"><?= e(t($filterError)) ?></div>
 <?php return; endif; ?>
 <?php anomaly_notices($rows, $stats['in_range'], $user); ?>
 <?php if ($dashboard): ?>
@@ -532,14 +573,14 @@ function report_page(PDO $pdo, array $user, array $cars, string $page): void
             <?php economy_chart($stats['in_range'], units_for($user), $user['currency']); ?>
         </section>
         <section class="panel">
-            <div class="panel-header"><h2><?= e(t('Recent fill-ups')) ?></h2><?= action_link('View all', 'history', array_filter(['car_id' => $carId, 'from' => $from, 'to' => $to]), 'quiet', 'arrow') ?></div>
+            <div class="panel-header"><h2><?= e(t('Recent fill-ups')) ?></h2><?= action_link('View all', 'history', array_filter(['car_id' => $carId, 'from' => $from, 'to' => $to]) + $filterQuery, 'quiet', 'arrow') ?></div>
             <?php recent_fills(array_slice(array_reverse($stats['in_range']), 0, 5), $user, $rows ? '' : $add); ?>
         </section>
     </div>
 <?php else: ?>
     <section class="panel">
 <div class="history-toolbar">
-        <?php if ($stats['in_range']): ?><?php fillup_export_menu(array_filter(['car_id' => $carId, 'from' => $from, 'to' => $to, 'sort' => $sort])); ?><?php endif ?>
+        <?php if ($stats['in_range']): ?><?php fillup_export_menu(array_filter(['car_id' => $carId, 'from' => $from, 'to' => $to, 'sort' => $sort]) + $filterQuery); ?><?php endif ?>
         <form method="post" action="<?= e(url('recalculate')) ?>" class="form-actions"><?= csrf() ?><button class="button"><?= e(t('Recalculate alerts')) ?></button></form>
         </div>
         <?php history_table(sort_fillup_history($stats['in_range'], $sort), $user, $rows ? '' : $add, fuel_anomalies($rows)); ?>
