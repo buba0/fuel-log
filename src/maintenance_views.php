@@ -24,6 +24,12 @@ function maintenance_pill(string $status): string
     return '<span class="status-pill status-' . e($status) . '">' . e(maintenance_status_label($status)) . '</span>';
 }
 
+/** A distance for a form field in the account's unit, without float noise (84186.7, not 84186.699999999997). */
+function maintenance_form_distance(array $units, float $km): string
+{
+    return rtrim(rtrim(sprintf('%.3F', fuel_from_metric($km, 'distance', $units['distance'])), '0'), '.');
+}
+
 function maintenance_distance(array $units, ?float $km): string
 {
     return $km === null ? '—' : display_value($units, 'distance', $km, 0) . ' ' . unit_label($units['distance']);
@@ -135,11 +141,19 @@ function maintenance_task_form(array|false $task, array $user, array $cars, arra
         ?><section class="panel"><?php empty_state('Add a vehicle first', 'Maintenance tasks belong to a vehicle.', action_link('Add vehicle', 'car', style: 'primary', glyph: 'plus'), 'car'); ?></section><?php
         return;
     }
-    $carOptions = ['' => t('Select a vehicle')] + array_column($cars, 'name', 'id');
+    $readingHelp = static fn(array $reading): string => t('Latest fill-up reading: {distance} on {date}.',
+        ['distance' => maintenance_distance($units, $reading['km']), 'date' => localized_date($reading['date'])]);
+    // Each vehicle option carries its latest reading so app.js can refill the odometer when the vehicle changes.
+    $carOptions = ['' => t('Select a vehicle')];
+    foreach ($cars as $car) {
+        $carReading = $readings[(int) $car['id']] ?? null;
+        $carOptions[$car['id']] = [$car['name'], $carReading ? ['data-reading' => maintenance_form_distance($units, $carReading['km']),
+            'data-reading-help' => $readingHelp($carReading)] : []];
+    }
     $carId = posted('car_id', (string) ($task['car_id'] ?? $user['default_car_id'] ?? (count($cars) === 1 ? $cars[0]['id'] : '')));
     $reading = $readings[(int) $carId] ?? null;
     ?>
-<form class="panel form-panel" method="post" action="<?= e(url('maintenance-task', $args)) ?>">
+<form class="panel form-panel" method="post" action="<?= e(url('maintenance-task', $args)) ?>" data-maintenance-form data-default-help="<?= e(t('Required when the task is due by distance.')) ?>">
     <?= csrf() ?>
     <div class="form-grid">
         <?php select_field('car_id', 'Vehicle', $carId, $carOptions, ['required' => true]); ?>
@@ -149,8 +163,8 @@ function maintenance_task_form(array|false $task, array $user, array $cars, arra
         <?php field('interval_months', 'Every … (months)', posted('interval_months', (string) ($task['interval_months'] ?? '')), ['type' => 'number', 'min' => '1', 'max' => '600', 'step' => '1'], 'Leave empty if the task is due by distance only. With both, whichever comes first.'); ?>
         <?php if (!$task): ?>
             <?php field('last_done_at', 'Last done on', posted('last_done_at', date('Y-m-d')), ['type' => 'date', 'max' => date('Y-m-d'), 'required' => true]); ?>
-            <?php field('odometer', t('Odometer when last done ({unit})', ['unit' => $distanceUnit]), posted('odometer', $reading ? form_number($units, 'distance', ['km' => $reading['km']], 'km') : ''), ['type' => 'number', 'min' => '0', 'step' => 'any'],
-                $reading ? t('Latest fill-up reading: {distance} on {date}.', ['distance' => maintenance_distance($units, $reading['km']), 'date' => localized_date($reading['date'])]) : 'Required when the task is due by distance.'); ?>
+            <?php field('odometer', t('Odometer when last done ({unit})', ['unit' => $distanceUnit]), posted('odometer', $reading ? maintenance_form_distance($units, $reading['km']) : ''), ['type' => 'number', 'min' => '0', 'step' => 'any'],
+                $reading ? $readingHelp($reading) : 'Required when the task is due by distance.'); ?>
         <?php endif ?>
         <?php field('notes', 'Notes (optional)', posted('notes', $task['notes'] ?? ''), ['maxlength' => '500'], 'For example, the oil grade or part number.'); ?>
     </div>
@@ -180,7 +194,7 @@ function maintenance_done_form(array $task, array $user, array $readings): void
     <?= csrf() ?>
     <div class="form-grid">
         <?php field('done_at', 'Done on', posted('done_at', date('Y-m-d')), ['type' => 'date', 'max' => date('Y-m-d'), 'required' => true]); ?>
-        <?php field('odometer', t('Odometer ({unit})', ['unit' => unit_label($units['distance'])]), posted('odometer', $reading ? form_number($units, 'distance', ['km' => $reading['km']], 'km') : ''),
+        <?php field('odometer', t('Odometer ({unit})', ['unit' => unit_label($units['distance'])]), posted('odometer', $reading ? maintenance_form_distance($units, $reading['km']) : ''),
             ['type' => 'number', 'min' => '0', 'step' => 'any'] + ($task['interval_km'] !== null ? ['required' => true] : []),
             $reading ? t('Latest fill-up reading: {distance} on {date}.', ['distance' => maintenance_distance($units, $reading['km']), 'date' => localized_date($reading['date'])]) : ''); ?>
         <?php field('cost', t('Cost ({unit})', ['unit' => $user['currency']]), posted('cost'), ['type' => 'number', 'min' => '0', 'step' => '0.01'], 'Optional.'); ?>
