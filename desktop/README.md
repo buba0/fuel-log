@@ -1,6 +1,6 @@
 # Fuel Log Desktop (Java Swing)
 
-A native desktop client for a Fuel Log server, written in plain Java with Swing and the **Nimbus** look and feel. It uses **no third-party libraries** and no build tool: a JDK is all you need to build and run it. It is written to run on Linux, Windows and macOS. So far it has been built and tested on Linux (OpenJDK 21) only. The Windows and macOS code paths, such as the Windows token-file access list, have not been run yet.
+A native desktop client for a Fuel Log server, written in plain Java with Swing and the **Nimbus** look and feel. It uses **no third-party libraries** and no build tool: a JDK is all you need to build and run it. It runs on Linux, Windows and macOS. GitHub Actions builds it and runs the unit tests on all three, including the Windows token-file access list check. The full end-to-end API tests and manual GUI testing have been done on Linux (OpenJDK 21).
 
 Like the [iOS companion](../ios/README.md), it is a client for your existing server. It reads and writes your account through the [Fuel Log API](../docs/API.md) using a personal API token. It does not connect to MySQL directly.
 

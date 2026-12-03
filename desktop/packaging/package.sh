@@ -49,8 +49,8 @@ image() {
 case "$OS" in
 windows)
     image build/package/icons/fuel-log.ico
-    (cd build/package/image && powershell -NoProfile -Command \
-        "Compress-Archive -Path 'Fuel Log' -DestinationPath '../../dist/Fuel-Log-$VERSION-windows.zip'")
+    # Windows' own bsdtar writes standard zip paths; PowerShell 5's Compress-Archive writes backslashes.
+    (cd build/package/image && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -c -f "../../dist/Fuel-Log-$VERSION-windows.zip" "$NAME")
     jpackage --type msi --dest build/dist --app-image "build/package/image/$NAME" \
         --name "$NAME" --app-version "$VERSION" --vendor "Fuel Log" \
         --description "Desktop client for a Fuel Log server" --copyright "Fuel Log contributors" \
