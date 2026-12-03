@@ -25,6 +25,7 @@ public final class Tests {
         addresses();
         config();
         polish();
+        shortcuts();
         String url = System.getenv("FUEL_LOG_TEST_URL");
         String token = System.getenv("FUEL_LOG_TEST_TOKEN");
         if (url != null && token != null) {
@@ -244,5 +245,23 @@ public final class Tests {
         } catch (ApiClient.ApiException ex) {
             check("api bad token 401", ex.status == 401);
         }
+    }
+
+    private static void shortcuts() throws Exception {
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            FuelLogDesktop.applyNimbus();
+            javax.swing.InputMap map = (javax.swing.InputMap) javax.swing.UIManager.get("PasswordField.focusInputMap");
+            int meta = java.awt.event.InputEvent.META_DOWN_MASK;
+            javax.swing.KeyStroke cmdV = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_V, meta);
+            check("Nimbus has ctrl V paste", "paste-from-clipboard".equals(map.get(javax.swing.KeyStroke.getKeyStroke("ctrl V"))));
+            check("cmd V unbound before", map.get(cmdV) == null);
+            int added = TextEditing.addPlatformShortcuts(map, meta);
+            check("shortcuts added", added > 0);
+            check("cmd V pastes", "paste-from-clipboard".equals(map.get(cmdV)));
+            check("cmd A selects all", "select-all".equals(map.get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_A, meta))));
+            check("ctrl V kept", "paste-from-clipboard".equals(map.get(javax.swing.KeyStroke.getKeyStroke("ctrl V"))));
+            check("idempotent", TextEditing.addPlatformShortcuts(map, meta) == 0);
+            check("no-op when shortcut is ctrl", TextEditing.addPlatformShortcuts(map, java.awt.event.InputEvent.CTRL_DOWN_MASK) == 0);
+        });
     }
 }
