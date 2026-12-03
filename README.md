@@ -27,6 +27,8 @@ php tests/domain.php
 - [Technical reference](docs/ARCHITECTURE.md)
 - [API and integrations](docs/API.md)
 - [Deployment and database creation](docs/DEPLOYMENT.md)
+- [iOS companion](ios/README.md)
+- [Desktop companion (Java)](desktop/README.md)
 
 ## One-command Ubuntu setup
 
@@ -39,3 +41,11 @@ This creates a local MySQL database and serves Fuel Log on port 8080. Validated 
 ## iOS companion
 
 The [iOS app](ios/README.md) provides an iPhone/iPad companion for your existing server. Open `ios/FuelLog.xcodeproj` in Xcode for personal device installation.
+
+## Desktop companion
+
+The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. It needs only a JDK 17+ and no third-party libraries. It shows the dashboard and economy chart, lists, searches and deletes fill-ups, and adds new ones through the API using a personal token.
+
+```sh
+cd desktop && ./build.sh && java -jar build/fuel-log-desktop.jar
+```
