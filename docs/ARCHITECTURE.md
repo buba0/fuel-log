@@ -15,6 +15,8 @@ Nginx serves assets and routes application requests to public/index.php through 
 | src/anomalies.php | Prior-history baselines and tank estimates |
 | src/anomaly_views.php | Alert dialogs, stale-history checks and transactional corrections |
 | src/price_views.php | Paid-fuel averages and station/month comparisons |
+| src/maintenance.php | Maintenance due dates, distances and status (pure functions, tested in tests/domain.php) |
+| src/maintenance_views.php | Maintenance list, task and service forms, dashboard reminder |
 | src/exports.php | CSV, TXT, JSON, native XLSX and DOCX |
 | src/api.php | Account-scoped JSON and Prometheus endpoints |
 | public/assets/app.js | Live previews, settings, navigation, dialogs and odometer prediction |
@@ -29,6 +31,8 @@ Users own vehicles, stations and fill-ups. Composite foreign keys ensure each fi
 Each fill-up saves the tank capacity used at entry time and its estimated initial volume. Historical snapshots survive later vehicle-capacity changes. The original consumption_l_100km column is retained for compatibility; calculated_consumption_l_100km is derived from consecutive readings.
 
 For each vehicle, entries sort by date, odometer and ID. Fuel used equals previous initial fuel plus previous purchased fuel minus current initial fuel. Economy divides fuel used by distance, multiplied by 100. Positive distance and fuel are required. Average economy divides total valid fuel by total valid distance.
+
+Maintenance tasks belong to a vehicle (composite key on user and vehicle) and keep a service history in maintenance_log, deleted with the task. The newest history entry is the baseline for the next due distance and date, so there is no separate "last done" column to drift out of sync. Current distance is the vehicle's latest fill-up odometer reading.
 
 Filters assign an interval to its ending entry and retain an earlier baseline. Gifted fuel contributes to volume and usage. Purchase-price averages divide spending by paid litres only.
 

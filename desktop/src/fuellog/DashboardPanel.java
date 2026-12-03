@@ -1,6 +1,8 @@
 package fuellog;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.SwingConstants;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -27,6 +29,7 @@ public final class DashboardPanel extends JPanel {
     private final Map<String, JLabel> titles = new LinkedHashMap<>();
     private final EconomyChart chart = new EconomyChart();
     private final JLabel chartTitle = new JLabel();
+    private final JButton maintenanceNotice = new JButton();
 
     private static final class ScrollableColumn extends JPanel implements Scrollable {
         ScrollableColumn() {
@@ -74,7 +77,14 @@ public final class DashboardPanel extends JPanel {
             {"avg_distance_km", t("Average distance")}, {"avg_days", t("Average interval")},
             {"best_consumption", t("Best economy")}, {"worst_consumption", t("Worst economy")},
         }), BorderLayout.CENTER);
-        column.add(top, BorderLayout.NORTH);
+        maintenanceNotice.setHorizontalAlignment(SwingConstants.LEFT);
+        maintenanceNotice.setForeground(MaintenancePanel.SOON);
+        maintenanceNotice.setFont(maintenanceNotice.getFont().deriveFont(Font.BOLD));
+        maintenanceNotice.setVisible(false);
+        JPanel head = new JPanel(new BorderLayout(0, 10));
+        head.add(maintenanceNotice, BorderLayout.NORTH);
+        head.add(top, BorderLayout.CENTER);
+        column.add(head, BorderLayout.NORTH);
 
         JPanel chartPanel = new JPanel(new BorderLayout(0, 6));
         chartTitle.setFont(chartTitle.getFont().deriveFont(Font.BOLD, chartTitle.getFont().getSize2D() + 1f));
@@ -91,6 +101,24 @@ public final class DashboardPanel extends JPanel {
         scroll.setBorder(null);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
         add(scroll, BorderLayout.CENTER);
+    }
+
+    /** Shows which maintenance tasks are due soon or overdue; clicking runs {@code open}. Hidden when none are due. */
+    public void setMaintenance(List<Row> due, Units units, Runnable open) {
+        for (java.awt.event.ActionListener l : maintenanceNotice.getActionListeners()) maintenanceNotice.removeActionListener(l);
+        maintenanceNotice.addActionListener(e -> open.run());
+        maintenanceNotice.setVisible(!due.isEmpty());
+        if (due.isEmpty()) return;
+        List<String> items = new java.util.ArrayList<>();
+        boolean overdue = false;
+        for (Row r : due.subList(0, Math.min(3, due.size()))) {
+            items.add(String.format(t("%s (%s): %s"), r.text("name"), r.text("car_name"), MaintenancePanel.remaining(r, units)));
+        }
+        for (Row r : due) overdue |= "overdue".equals(r.text("status"));
+        String more = due.size() > 3 ? " " + String.format(t("and %d more"), due.size() - 3) : "";
+        maintenanceNotice.setForeground(overdue ? MaintenancePanel.OVERDUE : MaintenancePanel.SOON);
+        maintenanceNotice.setText(t("Maintenance due:") + " " + String.join("; ", items) + more);
+        maintenanceNotice.setToolTipText(t("Open the Maintenance tab"));
     }
 
     private static Color border() {

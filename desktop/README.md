@@ -4,7 +4,7 @@ A native desktop client for a Fuel Log server, written in plain Java with Swing 
 
 Like the [iOS companion](../ios/README.md), it is a client for your existing server. It reads and writes your account through the [Fuel Log API](../docs/API.md) using a personal API token. It does not connect to MySQL directly.
 
-Since version 1.2.0 it covers everything the web app does: fill-ups (add, edit, delete, export), vehicles, stations, fuel prices, fuel economy alerts, account preferences and API tokens. These features need a server that includes the matching API (the same release as this app). With an older server the dashboard, fill-up list, adding and deleting still work, and the newer features show *This feature needs a newer Fuel Log server*.
+It covers everything the web app does: fill-ups (add, edit, delete, export), vehicles, stations, fuel prices, fuel economy alerts, maintenance reminders (since 1.3.0), account preferences and API tokens. These features need a server that includes the matching API (the same release as this app). With an older server the dashboard, fill-up list, adding and deleting still work, and the newer features show *This feature needs a newer Fuel Log server*.
 
 ![Dashboard](docs/dashboard.png)
 
@@ -141,6 +141,17 @@ Lists the fuel economy alerts the server raised, for example a fill-up whose eco
 - **Apply estimate** sets the tank level before filling to the value the server suggests (only when it has a suggestion), and **Dismiss** hides the alert. If the fill-up changed since the alert was raised, the server refuses and the list reloads.
 - **Recalculate** (also Account → Recalculate alerts) checks all fill-ups again.
 
+### Maintenance tab
+
+Service reminders per vehicle, the same as the web Maintenance page: for example an oil change every 15,000 km or 12 months. The server calculates each task's status from the vehicle's latest fill-up odometer reading and today's date, so the app and the website always agree.
+
+- Columns: status (**Overdue**, **Due soon**, **OK**), vehicle, task, interval, last done, next due distance and date, and what remains. The most urgent tasks are first. The panel below shows the selected task's notes and latest service records.
+- The tab title shows how many tasks are due, for example **Maintenance (2)**, and the Dashboard shows a reminder at the top. Click it to open the tab.
+- **Add task…** (also File → Add maintenance task…) asks for the vehicle, task name (with suggestions such as oil change or technical inspection), a distance interval, a time interval or both, and when it was last done. The odometer is pre-filled from the vehicle's latest fill-up.
+- **Mark done…** records a service: date, odometer, optional cost and notes. **History…** lists all records and deletes mistaken ones (Delete key); the task then falls back to the previous record. A task always keeps at least one record.
+- **Edit…** (Enter or double-click) changes the name, vehicle, intervals or notes. **Delete…** (Delete key) removes the task and its history after asking.
+- A task is due soon within 1,000 km or 30 days (10% of the interval for short intervals), and overdue once the distance or date is reached.
+
 ### Account menu
 
 - **Preferences…**: the account preferences stored on the server, the same as the web Preferences page: unit preset (or custom units), currency, language, default vehicle and station. These control exports and the web app; the desktop's own display units are under View → Units.
@@ -164,7 +175,7 @@ Press **F1** (Help → Keyboard shortcuts) for this list inside the app. On macO
 | --- | --- |
 | Ctrl+N | Add fill-up |
 | F5 or Ctrl+R | Refresh |
-| Ctrl+1 … Ctrl+6 (or Alt+1 … Alt+6) | Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts tab |
+| Ctrl+1 … Ctrl+7 (or Alt+1 … Alt+7) | Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts, Maintenance tab |
 | Ctrl+Shift+E | Export fill-ups |
 | Ctrl+F | Fill-ups tab with the cursor in the search field |
 | Ctrl+G | Move keyboard focus to the chart |
@@ -198,12 +209,12 @@ Every menu, menu item, button and form label has an underlined letter. These are
 | Esc in search | Clear the search; press again to move to the table |
 | ↓ or Enter in search | Move to the table |
 
-**Vehicles, Stations and Alerts tabs**
+**Vehicles, Stations, Alerts and Maintenance tabs**
 
 | Keys | Action |
 | --- | --- |
 | Enter or double-click | Edit the selected row (for alerts: edit its fill-up) |
-| Delete | Revoke the selected token (API tokens dialog, asks first) |
+| Delete | Maintenance tab: delete the selected task. History dialog: delete the selected record. API tokens dialog: revoke the selected token. All ask first. |
 
 **Dialogs**
 
@@ -271,7 +282,7 @@ The test runner (`test/fuellog/Tests.java`) uses no libraries and covers:
 - the Polish translation table, including matching `%d`/`%s` placeholders, and a check that every UI string has a translation
 - the odometer estimate and price statistics.
 
-**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, and download CSV and Excel exports. The Excel export needs PHP's `zip` extension on the server.
+**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, download CSV and Excel exports, and create, complete, edit and delete a maintenance task on the first vehicle (the task is deleted again). The Excel export needs PHP's `zip` extension on the server.
 
 ```sh
 FUEL_LOG_TEST_URL=http://127.0.0.1:8080/ FUEL_LOG_TEST_TOKEN=… ./build.sh test
@@ -281,7 +292,7 @@ To set up a throwaway server, follow the [deployment guide](../docs/DEPLOYMENT.m
 
 ## Source layout
 
-All sources are in `src/fuellog/` (one package, about 6,000 lines):
+All sources are in `src/fuellog/` (one package, about 6,700 lines):
 
 | File | Purpose |
 | --- | --- |
@@ -299,6 +310,8 @@ All sources are in `src/fuellog/` (one package, about 6,000 lines):
 | `DirectoryDialogs.java` | Vehicle and station forms |
 | `AccountDialogs.java` | Account preferences and API tokens dialogs |
 | `FilterDialogs.java` | Custom period and export dialogs |
+| `MaintenancePanel.java` | Maintenance tab: task list, status colours, details |
+| `MaintenanceDialogs.java` | Add/edit task, mark done and service history dialogs |
 | `ConnectionDialog.java` | Server and token entry with a connection test |
 | `ApiClient.java` | HTTP client (`java.net.http`), URL building, error mapping, address rules |
 | `Json.java` | Small RFC 8259 JSON parser and writer |
@@ -331,6 +344,7 @@ To add a translation, add a `Map.entry("English text", "Polish text")` line to `
 | Account preferences | `GET` / `PUT …&resource=settings` |
 | API tokens | `GET`, `POST`, `DELETE …&resource=tokens[&id=N]` |
 | Alerts | `GET …&resource=alerts`; `POST …&resource=alerts&id=N` with `action` and `fingerprint`; `POST …&resource=recalculate` |
+| Maintenance | `GET …&resource=maintenance`; `POST`, `PUT`, `DELETE …&resource=maintenance[&id=N]`; `POST …&resource=maintenance-done&id=N`; `DELETE …&resource=maintenance-log&id=N` |
 | Export | `GET /?page=api&resource=export&format=F` (`csv`, `xlsx`, `docx`, `txt` or `json`) with the current filters, `sort` and `lang` |
 
 Write requests target `index.php` explicitly, as the iOS app does, so web servers that only route GET to the directory index still reach the app. Writes need a personal API token. Field definitions and status codes are in [API.md](../docs/API.md).
@@ -345,6 +359,6 @@ Write requests target `index.php` explicitly, as the iOS app does, so web server
 | *Use HTTPS for non-local servers* | Plain HTTP is accepted only for LAN addresses. Use HTTPS, or a local name such as `*.home` or `*.local`. |
 | *Server returned HTTP 404/500…* | The address does not point at Fuel Log, or the server has an error. Open the same address in a browser. |
 | *Update the server to support native fill-up entry* | Deploy a server release that includes the native fill-up API, and apply its migrations. |
-| *This feature needs a newer Fuel Log server* | The server predates the vehicles, stations, preferences, tokens, alerts and export API. Deploy the current server release. |
+| *This feature needs a newer Fuel Log server* | The server predates the API for that feature (vehicles, stations, preferences, tokens, alerts and export since 1.2.0; maintenance since 1.3.0). Deploy the current server release and apply its migrations. |
 | *Could not reach the server* | DNS, firewall, VPN or a certificate problem. The detail after the colon comes from Java. |
 | The window is tiny or blurry on a HiDPI screen | Run with `-Dsun.java2d.uiScale=2` (Linux) or set the display scaling for `java.exe` (Windows). |

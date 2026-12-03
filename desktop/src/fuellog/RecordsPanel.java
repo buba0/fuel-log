@@ -159,6 +159,11 @@ class RecordsPanel extends JPanel {
         return b;
     }
 
+    /** Stops double-click and Enter from running the first row action (for destructive-only lists). */
+    void clearPrimary() {
+        primary = null;
+    }
+
     void setRows(List<Row> rows) {
         String selectedId = selected() == null ? null : selected().id();
         model.rows = new ArrayList<>(rows);
