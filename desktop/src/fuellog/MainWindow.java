@@ -234,19 +234,14 @@ public final class MainWindow extends JFrame {
             unitGroup.add(item);
             units.add(item);
         }
+        // One language setting: the account's, shared with the web app. Choosing here saves it to the account.
         JMenu language = new JMenu(t("Language"));
         ButtonGroup languageGroup = new ButtonGroup();
-        String[][] languages = {{"system", t("System")}, {"en", "English"}, {"pl", "Polski"}};
-        for (String[] l : languages) {
-            JRadioButtonMenuItem item = new JRadioButtonMenuItem(l[1], config.language().equals(l[0]));
-            item.addActionListener(e -> {
-                if (config.language().equals(l[0])) return;
-                config.put("language", l[0]);
-                I18n.setLanguage(l[0]);
-                saveBounds();
-                dispose();
-                FuelLogDesktop.openWindow(config);
-            });
+        String current = I18n.locale().getLanguage().equals("pl") ? "pl" : "en";
+        for (String[] l : new String[][] {{"en", "English"}, {"pl", "Polski"}}) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(l[1], current.equals(l[0]));
+            item.setToolTipText(t("Saved to your account, so the web app uses the same language."));
+            item.addActionListener(e -> chooseLanguage(l[0]));
             languageGroup.add(item);
             language.add(item);
         }
@@ -518,6 +513,7 @@ public final class MainWindow extends JFrame {
         loadDirectory();
         loadAlerts();
         loadMaintenance();
+        loadLanguage();
         busy.setVisible(true);
         refreshAction.setEnabled(false);
         setStatus(t("Updating…"), false);
@@ -957,11 +953,77 @@ public final class MainWindow extends JFrame {
 
     // ----- Account -----
 
+    /**
+     * Follows the account language (set here or in the web app). Servers without the preferences API
+     * keep the language chosen locally.
+     */
+    private void loadLanguage() {
+        ApiClient api = client;
+        if (api == null) return;
+        int conn = connection;
+        new SwingWorker<Row, Void>() {
+            @Override
+            protected Row doInBackground() throws Exception {
+                return api.settings();
+            }
+
+            @Override
+            protected void done() {
+                if (conn != connection) return;
+                try {
+                    applyLanguage(get().text("language"));
+                } catch (ExecutionException ex) {
+                    // Older server or a network problem: keep the current language.
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    /** Remembers the language and reopens the window in it when it changed. */
+    private void applyLanguage(String language) {
+        if (!language.equals("en") && !language.equals("pl")) return;
+        if (language.equals(config.language())) return;
+        boolean visibleChange = !language.equals(I18n.locale().getLanguage());
+        config.put("language", language);
+        if (!visibleChange) return;
+        I18n.setLanguage(language);
+        saveBounds();
+        dispose();
+        FuelLogDesktop.openWindow(config);
+    }
+
+    /** View → Language: saves the choice to the account (shared with the web app), then switches. */
+    private void chooseLanguage(String language) {
+        if (client == null) {
+            config.put("language", language);
+            I18n.setLanguage(language);
+            saveBounds();
+            dispose();
+            FuelLogDesktop.openWindow(config);
+            return;
+        }
+        ApiClient api = client;
+        background(t("Saving…"), () -> {
+            try {
+                api.saveLanguage(language);
+            } catch (ApiClient.ApiException ex) {
+                // Servers without the preferences API: the language stays a local setting.
+                if (!ApiClient.isOutdated(ex)) throw ex;
+            }
+            return null;
+        }, ignored -> applyLanguage(language));
+    }
+
     private void openPreferences() {
         if (client == null) return;
         ApiClient api = client;
         background(t("Loading…"), api::settings, settings -> {
-            if (AccountDialogs.preferences(this, api, settings, carRows, stationRows)) setStatus(t("Preferences saved."), false);
+            if (AccountDialogs.preferences(this, api, settings, carRows, stationRows)) {
+                setStatus(t("Preferences saved."), false);
+                loadLanguage();
+            }
         });
     }
 

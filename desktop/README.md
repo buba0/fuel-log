@@ -154,14 +154,15 @@ Service reminders per vehicle, the same as the web Maintenance page: for example
 
 ### Account menu
 
-- **Preferences…**: the account preferences stored on the server, the same as the web Preferences page: unit preset (or custom units), currency, language, default vehicle and station. These control exports and the web app; the desktop's own display units are under View → Units.
+- **Preferences…**: the account preferences stored on the server, the same as the web Preferences page: unit preset (or custom units), currency, language, default vehicle and station. These control exports and the web app. The language is also this app's language; the desktop's own display units are under View → Units.
 - **API tokens…**: list your tokens, create a new one (it is shown once, with a Copy button), and revoke tokens (Delete key). If you revoke the token this app uses, it disconnects.
 
 ### Units and language
 
 - **View → Units**: Metric (km, L, L/100 km), US (mi, US gal, mpg US) or UK (mi, UK gal, mpg UK). This is a display setting only: the server always stores metric values. Changing it updates the screen immediately.
-- **View → Language**: System, English or Polski. The window reopens in the chosen language. Numbers and dates follow the language's conventions. Error messages from the server are translated too when a translation is known.
-- These app settings are separate from your web account preferences (Account → Preferences).
+- **Language**: English or Polski. There is one language setting, your account's, shared with the web app. Choosing it under **View → Language** or **Account → Preferences** saves it to your account. If you change it in the web app, this app switches the next time it refreshes (F5). The window reopens in the new language. Numbers and dates follow the language's conventions. Error messages from the server are translated too when a translation is known.
+- The last language is also kept in `settings.properties`, so the app starts in it before it connects. Before you connect for the first time it follows the system language. With a server older than 1.2.0 (no preferences API), View → Language changes only this app.
+- The display units are separate from your account's units (Account → Preferences), which the web app and downloads use.
 
 ![Polish with US units](docs/dashboard-pl-us.png)
 
@@ -243,7 +244,7 @@ Settings are stored in a per-user folder:
 
 Files:
 
-- `settings.properties`: server address, units, language, selected period and window position. It contains no secrets.
+- `settings.properties`: server address, units, the last known account language, selected period and window position. It contains no secrets.
 - `token`: the API token on its own. On Linux and macOS the folder is created with mode `0700` and the file with `0600`, so only your user can read them. On Windows the file's access list is reduced to a single full-control entry for your account. The token is written to a temporary file and moved into place, so an interrupted save cannot leave a half-written token.
 
 **Why not the system keychain?** Java has no built-in, cross-platform keychain API, and using one would need native code or a third-party library. The token is therefore protected by file permissions, which is the same approach SSH keys and most CLI tools use. Anyone with administrator access, or with access to your user account or its backups, can read it. If that is a concern, revoke the token in the web app (Preferences → API access), or use **File → Disconnect** when you are done.
