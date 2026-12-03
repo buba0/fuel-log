@@ -163,6 +163,10 @@ public final class Tests {
         if (Files.getFileStore(dir).supportsFileAttributeView("posix")) {
             check("token mode 0600", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir.resolve("token"))).equals("rw-------"));
             check("dir mode 0700", PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)).equals("rwx------"));
+        } else if (Files.getFileStore(dir).supportsFileAttributeView("acl")) {
+            // Windows: the token file's ACL must hold a single entry, for its owner.
+            java.nio.file.attribute.AclFileAttributeView acl = Files.getFileAttributeView(dir.resolve("token"), java.nio.file.attribute.AclFileAttributeView.class);
+            check("token owner-only ACL", acl.getAcl().size() == 1 && acl.getAcl().get(0).principal().equals(acl.getOwner()));
         }
         throwsError("token format enforced", () -> {
             try {

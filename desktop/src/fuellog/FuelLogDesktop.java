@@ -6,12 +6,17 @@ import javax.swing.UnsupportedLookAndFeelException;
 
 /** Entry point: applies the Nimbus look and feel and opens the main window. */
 public final class FuelLogDesktop {
-    public static final String VERSION = "1.3.1";
+    public static final String VERSION = "1.3.2";
 
     private FuelLogDesktop() {
     }
 
     public static void main(String[] args) {
+        if (System.getProperty("os.name", "").startsWith("Mac")) {
+            // Use the macOS menu bar and show the app's name there and in the Dock. Must be set before AWT starts.
+            System.setProperty("apple.laf.useScreenMenuBar", "true");
+            System.setProperty("apple.awt.application.name", "Fuel Log");
+        }
         for (String arg : args) {
             if (arg.equals("--version")) {
                 System.out.println("Fuel Log Desktop " + VERSION);

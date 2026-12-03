@@ -1,6 +1,6 @@
 # Fuel Log Desktop (Java Swing)
 
-A native desktop client for a Fuel Log server, written in plain Java with Swing and the **Nimbus** look and feel. It uses **no third-party libraries** and no build tool: a JDK is all you need to build and run it. It is written to run on Linux, Windows and macOS. So far it has been built and tested on Linux (OpenJDK 21) only. The Windows and macOS code paths, such as the Windows token-file access list, have not been run yet.
+A native desktop client for a Fuel Log server, written in plain Java with Swing and the **Nimbus** look and feel. It uses **no third-party libraries** and no build tool: a JDK is all you need to build and run it. It runs on Linux, Windows and macOS. GitHub Actions builds it and runs the unit tests on all three, including the Windows token-file access list check. The full end-to-end API tests and manual GUI testing have been done on Linux (OpenJDK 21).
 
 Like the [iOS companion](../ios/README.md), it is a client for your existing server. It reads and writes your account through the [Fuel Log API](../docs/API.md) using a personal API token. It does not connect to MySQL directly.
 
@@ -10,6 +10,7 @@ It covers everything the web app does: fill-ups (add, edit, delete, export), veh
 
 ## Contents
 
+- [Install](#install)
 - [Requirements](#requirements)
 - [Build](#build)
 - [Run](#run)
@@ -23,6 +24,27 @@ It covers everything the web app does: fill-ups (add, edit, delete, export), veh
 - [Source layout](#source-layout)
 - [How it talks to the server](#how-it-talks-to-the-server)
 - [Troubleshooting](#troubleshooting)
+
+## Install
+
+Ready-made packages include their own Java runtime, so you do not need to install Java. They are built by the [Desktop packages](../.github/workflows/desktop.yml) workflow. Download them from the repository's **Releases** page (tags `desktop-v<version>`), or from the artifacts of a workflow run.
+
+| Platform | File | Notes |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `Fuel-Log-<version>.msi` | Installs for the current user only, so no administrator rights are needed. Adds a Start menu entry and, if you choose, a desktop shortcut. A newer `.msi` replaces the older version. |
+| Windows (portable) | `Fuel-Log-<version>-windows.zip` | Unzip anywhere and run `Fuel Log\Fuel Log.exe`. |
+| macOS 12+ on Apple silicon | `Fuel-Log-<version>-arm64.dmg` | Open the disk image and drag **Fuel Log** to Applications. |
+| macOS 12+ on Intel | `Fuel-Log-<version>-x64.dmg` | Same as above. |
+| Linux (x64) | `Fuel-Log-<version>-linux-x64.tar.gz` | Unpack and run `Fuel Log/bin/Fuel Log`. |
+
+The packages are not signed with a paid code-signing certificate, so the first start shows a warning:
+
+- **Windows:** SmartScreen says *Windows protected your PC*. Click **More info → Run anyway**. This is needed once per version.
+- **macOS:** the app is signed ad hoc but not notarized, so Gatekeeper says the app *cannot be opened* or *cannot be verified*. In Finder, right-click (or Control-click) **Fuel Log** in Applications and choose **Open**, then **Open** again. On macOS 15 and newer, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. You can also run `xattr -dr com.apple.quarantine "/Applications/Fuel Log.app"` in Terminal.
+
+To uninstall, use **Settings → Apps** on Windows, or move the app to the Bin on macOS. Your settings and token stay in the settings folder (see [Settings and token storage](#settings-and-token-storage)).
+
+The plain `fuel-log-desktop.jar` still works everywhere with Java 17 or newer (see [Run](#run)).
 
 ## Requirements
 
@@ -50,6 +72,17 @@ jar --create --file build\fuel-log-desktop.jar --main-class fuellog.FuelLogDeskt
 ```
 
 On Windows, use a checkout path without spaces, because `javac` reads the argument file literally. The script compiles with `-Xlint:all -Werror`, so any compiler warning fails the build. Only Swing's `serial` lint is excluded. The output folder `desktop/build/` is ignored by Git.
+
+### Native packages
+
+`packaging/package.sh` builds the installer for the platform it runs on, because `jpackage` cannot cross-build. It needs JDK 21 or newer, and on Windows it runs from Git Bash and needs the [WiX Toolset 3](https://wixtoolset.org/) on `PATH`.
+
+```sh
+cd desktop
+packaging/package.sh   # results in build/dist
+```
+
+The script builds the jar, draws the icons (`packaging/IconExport.java` writes `.png`, `.ico` and `.icns` files from `Icons.java`), and makes a trimmed Java runtime of about 45 MB with `jlink`. That runtime has only the modules the app needs: `java.desktop`, `java.net.http`, elliptic-curve TLS, locale data for Polish formats and accessibility. On Windows it then builds the `.msi` and `.zip`, on macOS an ad hoc signed `.app` inside a `.dmg`, and on Linux a `.tar.gz`. The GitHub Actions workflow runs the tests and this script on Windows, macOS (Apple silicon and Intel) and Linux for every pull request that changes `desktop/`. A `desktop-v*` tag also publishes the packages as a release.
 
 ## Run
 
@@ -326,6 +359,8 @@ All sources are in `src/fuellog/` (one package, about 6,700 lines):
 | `TextEditing.java` | ⌘ clipboard shortcuts on macOS and the right-click Cut/Copy/Paste menu |
 | `Icons.java` | App icon drawn in code (no image resources) |
 | `I18n.java` | English strings with a Polish translation table |
+
+`packaging/package.sh` and `packaging/IconExport.java` build the native packages (see [Native packages](#native-packages)).
 
 Network calls run on `SwingWorker` background threads. The UI is only touched on the event dispatch thread.
 

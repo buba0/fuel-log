@@ -1,0 +1,90 @@
+# Builds and tests the desktop client on Windows, macOS and Linux, then packages it with a bundled
+# Java runtime: a Windows installer (.msi) and portable .zip, macOS disk images (.dmg) for Apple silicon
+# and Intel, and a Linux .tar.gz. Packages are kept as workflow artifacts; pushing a tag such as
+# desktop-v1.3.2 also attaches them to a GitHub release.
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+          - name: macOS Apple silicon
+            os: macos-latest
+          - name: macOS Intel
+            os: macos-15-intel
+          - name: Linux x64
+            os: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the WiX Toolset (Windows installer builder)
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v candle >/dev/null 2>&1; then
+            choco install wixtoolset --no-progress -y
+            echo "C:\\Program Files (x86)\\WiX Toolset v3.14\\bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build and test
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a desktop/build.sh test
+          else
+            desktop/build.sh test
+          fi
+
+      - name: Package
+        run: desktop/packaging/package.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-log-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: desktop/build/dist/*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Fuel Log Desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --notes "Installers with a bundled Java runtime. See desktop/README.md for installation notes."
