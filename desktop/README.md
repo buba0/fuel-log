@@ -128,21 +128,58 @@ Both filters apply to the Dashboard and Fill-ups tabs. The selected period is re
 
 ## Keyboard shortcuts
 
+Press **F1** (Help → Keyboard shortcuts) for this list inside the app. On macOS, use ⌘ wherever this table says Ctrl.
+
+**Main window**
+
 | Keys | Action |
 | --- | --- |
-| Ctrl+N (⌘N on macOS) | Add fill-up |
-| F5 | Refresh |
+| Ctrl+N | Add fill-up |
+| F5 or Ctrl+R | Refresh |
 | Ctrl+1 / Ctrl+2 | Dashboard / Fill-ups tab |
-| Enter (in table) | Open details |
-| Delete (in table) | Delete selected fill-up (asks first) |
-| Alt+S | Focus the search field |
-| Esc | Close a dialog |
+| Ctrl+F | Fill-ups tab with the cursor in the search field |
+| Ctrl+G | Move keyboard focus to the chart |
+| Ctrl+P | Open the Period list (arrow keys, then Enter) |
+| Ctrl+E | Open the Vehicle list |
+| Ctrl+0 | Show all vehicles |
+| Ctrl+, | Connection settings |
+| F1 | Keyboard shortcuts |
 | Ctrl+Q | Exit |
-| Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A (⌘ on macOS) | Copy, cut, paste, select all in any text field |
+| Alt+underlined letter | Open a menu, press a button or jump to a form field |
+
+Every menu, menu item, button and form label has an underlined letter. These are assigned automatically (`Mnemonics.java`) so they stay unique in every language.
+
+**Chart** (click it, press Tab until it has a blue frame, or use Ctrl+G)
+
+| Keys | Action |
+| --- | --- |
+| ← → or ↑ ↓ | Previous / next point; its details appear next to it |
+| Home / End | First / last point |
+| Enter or Space | Open that fill-up |
+| Esc | Hide the point details |
+
+**Fill-ups table and search**
+
+| Keys | Action |
+| --- | --- |
+| Enter | Open details |
+| Delete or Backspace | Delete the selected fill-up (asks first) |
+| Ctrl+C | Copy the selected row (tab-separated) |
+| Esc in search | Clear the search; press again to move to the table |
+| ↓ or Enter in search | Move to the table |
+
+**Dialogs**
+
+| Keys | Action |
+| --- | --- |
+| Enter, Ctrl+Enter or Ctrl+S | Save (Add fill-up, Connection settings) |
+| Esc | Cancel or close |
+| Delete or Backspace | Delete this fill-up (Details dialog, asks first) |
+| Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+A | Copy, cut, paste, select all in any text field |
 
 Every text field also has a right-click menu with **Cut**, **Copy**, **Paste** and **Select All**. In the token field, Copy and Cut are always disabled so the token cannot be copied back out.
 
-Nimbus binds clipboard keys to Ctrl only, so on macOS ⌘C/⌘V would otherwise do nothing. The app adds ⌘ versions of all Ctrl text-editing keys at startup (`TextEditing.java`).
+Nimbus binds its keys to Ctrl only, so on macOS ⌘ shortcuts would otherwise do nothing in text fields and tables. At startup the app adds a ⌘ copy of every Ctrl key binding (`TextEditing.java`).
 
 ## Settings and token storage
 
@@ -228,6 +265,8 @@ All sources are in `src/fuellog/` (one package, about 3,000 lines):
 | `Config.java` | Settings file and owner-only token file |
 | `Fmt.java` | Locale-aware formatting and lenient decimal parsing |
 | `Form.java` | Two-column dialog layout helper |
+| `Mnemonics.java` | Automatic, unique Alt+letter mnemonics for menus, buttons and form labels |
+| `Shortcuts.java` | Help → Keyboard shortcuts (F1) reference |
 | `TextEditing.java` | ⌘ clipboard shortcuts on macOS and the right-click Cut/Copy/Paste menu |
 | `Icons.java` | App icon drawn in code (no image resources) |
 | `I18n.java` | English strings with a Polish translation table |

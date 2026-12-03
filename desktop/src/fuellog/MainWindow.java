@@ -95,6 +95,7 @@ public final class MainWindow extends JFrame {
     private final JProgressBar busy = new JProgressBar();
     private final Action refreshAction;
     private final Action addAction;
+    private JButton welcomeButton;
 
     public MainWindow(Config config) {
         super("Fuel Log");
@@ -137,8 +138,13 @@ public final class MainWindow extends JFrame {
                 saveBounds();
             }
         });
-        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "refresh");
+        int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        javax.swing.InputMap keys = getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_F5, 0), "refresh");
+        keys.put(KeyStroke.getKeyStroke(KeyEvent.VK_R, mask), "refresh");
         getRootPane().getActionMap().put("refresh", refreshAction);
+        Mnemonics.assign(getJMenuBar());
+        Mnemonics.assign(getContentPane(), Mnemonics.of(getJMenuBar()));
 
         connect(false);
     }
@@ -161,6 +167,7 @@ public final class MainWindow extends JFrame {
         JMenu file = new JMenu(t("File"));
         file.setMnemonic(KeyEvent.VK_F);
         JMenuItem connect = new JMenuItem(t("Connection settings…"));
+        connect.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_COMMA, mask));
         connect.addActionListener(e -> openConnection());
         JMenuItem disconnect = new JMenuItem(t("Disconnect"));
         disconnect.addActionListener(e -> disconnect());
@@ -213,9 +220,40 @@ public final class MainWindow extends JFrame {
         JMenuItem list = new JMenuItem(t("Fill-ups"));
         list.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_2, mask));
         list.addActionListener(e -> tabs.setSelectedIndex(1));
+        JMenuItem search = new JMenuItem(t("Search fill-ups"));
+        search.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F, mask));
+        search.addActionListener(e -> {
+            if (client == null) return;
+            tabs.setSelectedIndex(1);
+            fillups.focusSearch();
+        });
+        JMenuItem chart = new JMenuItem(t("Focus chart"));
+        chart.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_G, mask));
+        chart.addActionListener(e -> {
+            if (client == null) return;
+            tabs.setSelectedIndex(0);
+            dashboard.focusChart();
+        });
+        JMenuItem periodItem = new JMenuItem(t("Choose period"));
+        periodItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_P, mask));
+        periodItem.addActionListener(e -> openCombo(period));
+        JMenuItem vehicleItem = new JMenuItem(t("Choose vehicle"));
+        vehicleItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, mask));
+        vehicleItem.addActionListener(e -> openCombo(vehicle));
+        JMenuItem allVehicles = new JMenuItem(t("Show all vehicles"));
+        allVehicles.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_0, mask));
+        allVehicles.addActionListener(e -> {
+            if (client != null && vehicle.getItemCount() > 0) vehicle.setSelectedIndex(0);
+        });
         view.addSeparator();
         view.add(dash);
         view.add(list);
+        view.add(search);
+        view.add(chart);
+        view.addSeparator();
+        view.add(periodItem);
+        view.add(vehicleItem);
+        view.add(allVehicles);
 
         JMenu help = new JMenu(t("Help"));
         help.setMnemonic(KeyEvent.VK_H);
@@ -226,12 +264,26 @@ public final class MainWindow extends JFrame {
                 + t("Settings folder:") + " " + config.directory() + "<br>"
                 + "Java " + System.getProperty("java.version") + " · " + UIManager.getLookAndFeel().getName() + "</html>",
             t("About Fuel Log Desktop"), JOptionPane.INFORMATION_MESSAGE, Icons.appIcon(64)));
+        JMenuItem shortcuts = new JMenuItem(t("Keyboard shortcuts"));
+        shortcuts.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F1, 0));
+        shortcuts.addActionListener(e -> Shortcuts.show(this));
+        help.add(shortcuts);
+        help.addSeparator();
         help.add(about);
 
         bar.add(file);
         bar.add(view);
         bar.add(help);
         return bar;
+    }
+
+    /** Focuses a toolbar filter and opens its list, so arrow keys and Enter pick a value. */
+    private void openCombo(JComboBox<Choice> combo) {
+        if (client == null) return;
+        combo.requestFocusInWindow();
+        SwingUtilities.invokeLater(() -> {
+            if (combo.isShowing()) combo.showPopup();
+        });
     }
 
     private JToolBar toolbar() {
@@ -244,7 +296,9 @@ public final class MainWindow extends JFrame {
         bar.add(Box.createHorizontalStrut(6));
         bar.add(new JButton(refreshAction));
         bar.addSeparator(new Dimension(18, 0));
-        bar.add(new JLabel(t("Period:") + " "));
+        JLabel periodLabel = new JLabel(t("Period:") + " ");
+        periodLabel.setLabelFor(period);
+        bar.add(periodLabel);
         period.addItem(new Choice("0", t("Lifetime")));
         period.addItem(new Choice("30", t("Last 30 days")));
         period.addItem(new Choice("90", t("Last 90 days")));
@@ -258,7 +312,9 @@ public final class MainWindow extends JFrame {
         period.setMaximumSize(period.getPreferredSize());
         bar.add(period);
         bar.add(Box.createHorizontalStrut(12));
-        bar.add(new JLabel(t("Vehicle:") + " "));
+        JLabel vehicleLabel = new JLabel(t("Vehicle:") + " ");
+        vehicleLabel.setLabelFor(vehicle);
+        bar.add(vehicleLabel);
         vehicle.addItem(new Choice("", t("All vehicles")));
         vehicle.setPrototypeDisplayValue(new Choice("x", "XXXXXXXXXXXXXXXXXXXXXXX"));
         vehicle.setMaximumSize(vehicle.getPreferredSize());
@@ -283,6 +339,7 @@ public final class MainWindow extends JFrame {
         panel.add(text, c);
         JButton connect = new JButton(t("Connect account…"));
         connect.addActionListener(e -> openConnection());
+        welcomeButton = connect;
         c.insets = new Insets(16, 6, 6, 6);
         panel.add(connect, c);
         return panel;
@@ -305,6 +362,8 @@ public final class MainWindow extends JFrame {
         }
         if (client == null) {
             cards.show(content, "welcome");
+            getRootPane().setDefaultButton(welcomeButton);
+            welcomeButton.requestFocusInWindow();
             setStatus(t("Not connected."), false);
             addAction.setEnabled(false);
             refreshAction.setEnabled(false);
@@ -312,6 +371,7 @@ public final class MainWindow extends JFrame {
             return;
         }
         cards.show(content, "main");
+        getRootPane().setDefaultButton(null);
         addAction.setEnabled(true);
         refreshAction.setEnabled(true);
         loadVehicles();
