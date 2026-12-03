@@ -178,6 +178,13 @@ function authenticate(PDO $pdo, string $page): never
 
 function save_car(PDO $pdo, int $userId, array $units, array|false $record): never
 {
+    persist_car($pdo, $userId, $units, $record);
+    go('cars', notice: 'Vehicle saved.');
+}
+
+/** Validates the posted vehicle and inserts or updates it. Returns its ID. */
+function persist_car(PDO $pdo, int $userId, array $units, array|false $record): int
+{
     $name = required_text('name', 'a vehicle name', 100);
     $capacity = metric_field($units, 'volume', 'capacity', 'tank capacity', 0.01, 99999, 5);
     $vehicleType = input($_POST, 'vehicle_type', $record['vehicle_type'] ?? 'car');
@@ -201,10 +208,17 @@ function save_car(PDO $pdo, int $userId, array $units, array|false $record): nev
     } else {
         query($pdo, 'INSERT INTO cars (name, tank_capacity_liters, vehicle_type, fuel_type, make, model, model_year, engine, registration, fuel_metering, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', [$name, $capacity, ...$details, isset($_POST['fuel_metering']) ? 1 : 0, $userId]);
     }
-    go('cars', notice: 'Vehicle saved.');
+    return $record ? (int) $record['id'] : (int) $pdo->lastInsertId();
 }
 
 function save_station(PDO $pdo, int $userId, array|false $record): never
+{
+    persist_station($pdo, $userId, $record);
+    go('stations', notice: 'Station saved.');
+}
+
+/** Validates the posted station and inserts or updates it. Returns its ID. */
+function persist_station(PDO $pdo, int $userId, array|false $record): int
 {
     $name = required_text('name', 'a station name', 100);
     $location = required_text('location', 'Location', 150, true);
@@ -214,7 +228,7 @@ function save_station(PDO $pdo, int $userId, array|false $record): never
     } else {
         query($pdo, 'INSERT INTO stations (name, location, user_id) VALUES (?, ?, ?)', [$name, $location, $userId]);
     }
-    go('stations', notice: 'Station saved.');
+    return $record ? (int) $record['id'] : (int) $pdo->lastInsertId();
 }
 
 function save_fill(PDO $pdo, int $userId, array $units, array|false $record): never
@@ -276,6 +290,13 @@ function persist_fill(PDO $pdo, int $userId, array $units, array|false $record):
 
 function save_settings(PDO $pdo, int $userId): never
 {
+    persist_settings($pdo, $userId);
+    go('settings', notice: 'Preferences saved.');
+}
+
+/** Validates and stores the posted preferences. */
+function persist_settings(PDO $pdo, int $userId): void
+{
     $presets = fuel_unit_presets();
     $preset = input($_POST, 'preset');
     $currency = strtoupper(trim(input($_POST, 'currency')));
@@ -308,7 +329,31 @@ function save_settings(PDO $pdo, int $userId): never
     query($pdo, 'UPDATE users SET default_car_id = ?, default_station_id = ? WHERE id = ?', [$defaultCar ?: null, $defaultStation ?: null, $userId]);
     query($pdo, 'UPDATE users SET currency = ?, unit_preset = ?, unit_distance = ?, unit_volume = ?,
         unit_economy = ?, unit_price = ?, language = ?, theme = ? WHERE id = ?', [$currency, $preset, ...array_values($units), $locale, $theme, $userId]);
-    go('settings', notice: 'Preferences saved.');
+}
+
+/** Creates a personal API token and returns it (only its hash is stored). */
+function create_api_token(PDO $pdo, int $userId, string $name): string
+{
+    $name = trim($name) ?: t('API token');
+    if (preg_match_all('/./us', $name) > 80 || !preg_match('//u', $name)) {
+        throw new FormError(t('Token name must be at most 80 characters.'));
+    }
+    $token = bin2hex(random_bytes(32));
+    query($pdo, 'INSERT INTO api_tokens (user_id, name, token_hash) VALUES (?, ?, ?)', [$userId, $name, hash('sha256', $token)]);
+    return $token;
+}
+
+/** Revokes one personal token, or the legacy account token when $tokenId is 'legacy'. Returns whether one was removed. */
+function revoke_api_token(PDO $pdo, int $userId, string $tokenId): bool
+{
+    if ($tokenId === 'legacy') {
+        return query($pdo, 'UPDATE users SET api_token_hash = NULL WHERE id = ? AND api_token_hash IS NOT NULL', [$userId])->rowCount() > 0;
+    }
+    $id = filter_var($tokenId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (!$id) {
+        throw new FormError(t('Choose a valid action.'));
+    }
+    return query($pdo, 'DELETE FROM api_tokens WHERE id = ? AND user_id = ?', [$id, $userId])->rowCount() > 0;
 }
 
 function fill_rows(PDO $pdo, int $userId, int $carId = 0): array

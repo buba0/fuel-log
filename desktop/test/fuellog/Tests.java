@@ -189,6 +189,8 @@ public final class Tests {
     }
 
     static void api(String url, String token) throws Exception {
+        apiParity(url, token);
+
         ApiClient api = new ApiClient(url, token);
         ApiClient.FillForm form = api.fillForm();
         check("api fill-form has cars and stations", !form.cars.isEmpty() && !form.stations.isEmpty());
@@ -302,5 +304,180 @@ public final class Tests {
             }
         }
         check("translation scan found strings (" + found + ")", found > 100);
+    }
+
+    /** End-to-end checks of the vehicles, stations, settings, tokens, alerts and export resources. */
+    static void apiParity(String url, String token) throws Exception {
+        ApiClient api = new ApiClient(url, token);
+        String suffix = Long.toString(System.nanoTime() % 100000);
+        Map<String, Object> car = new LinkedHashMap<>();
+        car.put("name", "Test car " + suffix);
+        car.put("capacity", "55.5");
+        car.put("vehicle_type", "van");
+        car.put("fuel_type", "diesel");
+        car.put("make", "Make");
+        car.put("model", "Model");
+        car.put("model_year", "2019");
+        car.put("engine", "2.0");
+        car.put("registration", "AB 123");
+        car.put("fuel_metering", true);
+        String carId = api.saveCar(null, car);
+        Row saved = find(api.cars(), carId);
+        check("api create car", saved != null && saved.text("name").equals("Test car " + suffix) && saved.number("tank_capacity_liters") == 55.5
+            && saved.text("vehicle_type").equals("van") && saved.text("fuel_metering").equals("1") && saved.text("model_year").equals("2019"));
+        car.put("name", "Test car " + suffix + " edited");
+        car.put("fuel_metering", false);
+        check("api update car keeps id", api.saveCar(carId, car).equals(carId));
+        saved = find(api.cars(), carId);
+        check("api update car", saved != null && saved.text("name").endsWith("edited") && saved.text("fuel_metering").equals("0"));
+        car.put("name", "");
+        try {
+            api.saveCar(carId, car);
+            check("api car validation", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api car validation 422", ex.status == 422);
+        }
+        try {
+            api.saveCar("99999999", Map.of("name", "x", "capacity", "1"));
+            check("api missing car", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api missing car 404", ex.status == 404);
+        }
+
+        Map<String, Object> station = new LinkedHashMap<>();
+        station.put("name", "Test station " + suffix);
+        station.put("location", "Somewhere");
+        String stationId = api.saveStation(null, station);
+        station.put("location", "Elsewhere");
+        api.saveStation(stationId, station);
+        Row st = find(api.stations(), stationId);
+        check("api station create/update", st != null && st.text("location").equals("Elsewhere") && st.number("fill_count") == 0);
+
+        // Create, edit and estimate with a fill-up on the new vehicle.
+        Map<String, String> fill = new LinkedHashMap<>();
+        fill.put("car_id", carId);
+        fill.put("station_id", stationId);
+        fill.put("filled_at", "2020-01-01");
+        fill.put("volume", "40");
+        fill.put("price", "5");
+        fill.put("odometer", "1000");
+        fill.put("tank_level", "10");
+        String fillId = api.createFill(fill);
+        fill.put("volume", "41.5");
+        fill.put("estimated_odometer", "1");
+        api.updateFill(fillId, fill);
+        Row edited = find(api.snapshot(null, null, carId).fillups, fillId);
+        check("api update fill", edited != null && edited.number("liters") == 41.5 && edited.number("total_paid") == 207.5
+            && edited.text("estimated_odometer").equals("1"));
+        fill.put("filled_at", "2020-01-11");
+        fill.put("odometer", "1500");
+        fill.remove("estimated_odometer");
+        String second = api.createFill(fill);
+        ApiClient.FillForm form = api.fillForm();
+        Double estimate = ApiClient.estimateOdometer(form.history.get(carId), java.time.LocalDate.parse("2020-01-21"));
+        check("api history and odometer estimate", estimate != null && Math.abs(estimate - 2000) < 1e-6);
+        try {
+            api.updateFill("99999999", fill);
+            check("api update missing fill", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api update missing fill 404", ex.status == 404);
+        }
+
+        // Settings round trip (restored afterwards).
+        Row before = api.settings();
+        Map<String, Object> prefs = new LinkedHashMap<>();
+        prefs.put("currency", "eur");
+        prefs.put("language", before.text("language"));
+        prefs.put("theme", "dark");
+        prefs.put("preset", "custom");
+        prefs.put("distance", "km");
+        prefs.put("volume", "l");
+        prefs.put("economy", "km_l");
+        prefs.put("price", "l");
+        prefs.put("default_car_id", carId);
+        prefs.put("default_station_id", "");
+        Row after = api.saveSettings(prefs);
+        check("api save settings", after.text("currency").equals("EUR") && after.text("theme").equals("dark")
+            && Row.of(after.raw("units")).text("economy").equals("km_l") && after.text("default_car_id").equals(carId));
+        prefs.put("preset", "bogus");
+        try {
+            api.saveSettings(prefs);
+            check("api settings validation", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api settings validation 422", ex.status == 422);
+        }
+        Map<String, Object> restore = new LinkedHashMap<>();
+        restore.put("currency", before.text("currency"));
+        restore.put("language", before.text("language"));
+        restore.put("theme", before.text("theme"));
+        restore.put("preset", before.text("preset"));
+        for (String dim : new String[] {"distance", "volume", "economy", "price"}) restore.put(dim, Row.of(before.raw("units")).text(dim));
+        restore.put("default_car_id", before.text("default_car_id"));
+        restore.put("default_station_id", before.text("default_station_id"));
+        check("api restore settings", api.saveSettings(restore).text("currency").equals(before.text("currency")));
+
+        // Tokens: create, list, use, revoke.
+        String newToken = api.createToken("test " + suffix);
+        check("api create token", newToken.matches("[0-9a-f]{64}"));
+        Row tokens = api.tokens();
+        String newId = null;
+        boolean currentMarked = false;
+        for (Object o : (List<?>) tokens.raw("tokens")) {
+            Row t = Row.of(o);
+            if (t.text("name").equals("test " + suffix)) newId = t.id();
+            if (t.text("current").equals("true")) currentMarked = true;
+        }
+        check("api list tokens", newId != null && (currentMarked || tokens.text("legacy_current").equals("true")));
+        check("api new token works", new ApiClient(url, newToken).cars().size() == api.cars().size());
+        api.revokeToken(newId);
+        try {
+            new ApiClient(url, newToken).cars();
+            check("api revoked token rejected", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api revoked token rejected 401", ex.status == 401);
+        }
+        try {
+            api.revokeToken(newId);
+            check("api revoke twice", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api revoke twice 404", ex.status == 404);
+        }
+
+        // Alerts and recalculation (data dependent: only check the shapes).
+        List<Row> alerts = api.alerts();
+        check("api alerts list", alerts != null);
+        for (Row a : alerts) check("api alert has fingerprint", a.text("fingerprint").matches("[0-9a-f]{64}"));
+        api.recalculateAlerts();
+        if (!alerts.isEmpty()) {
+            try {
+                api.reviewAlert(alerts.get(0).text("fill_id"), "dismiss", "0".repeat(64));
+                check("api stale fingerprint", false);
+            } catch (ApiClient.ApiException ex) {
+                check("api stale fingerprint 422", ex.status == 422);
+            }
+        }
+
+        // Export.
+        ApiClient.Download csv = api.export("csv", "2020-01-01", "2020-12-31", carId, "date_asc", "en");
+        String text = new String(csv.data, java.nio.charset.StandardCharsets.UTF_8);
+        check("api export csv", csv.filename.endsWith(".csv") && text.contains("Date,Vehicle") && text.indexOf("2020-01-01") < text.indexOf("2020-01-11"));
+        ApiClient.Download xlsx = api.export("xlsx", null, null, carId, null, "pl");
+        check("api export xlsx", xlsx.data.length > 4 && xlsx.data[0] == 'P' && xlsx.data[1] == 'K');
+        try {
+            api.export("pdf", null, null, null, null, null);
+            check("api export bad format", false);
+        } catch (ApiClient.ApiException ex) {
+            check("api export bad format 400", ex.status == 400);
+        }
+
+        // Clean up the fill-ups (vehicles and stations cannot be deleted, as in the web app).
+        api.deleteFill(second);
+        api.deleteFill(fillId);
+        check("api parity cleanup", find(api.snapshot(null, null, carId).fillups, fillId) == null);
+    }
+
+    private static Row find(List<Row> rows, String id) {
+        for (Row r : rows) if (r.id().equals(id)) return r;
+        return null;
     }
 }

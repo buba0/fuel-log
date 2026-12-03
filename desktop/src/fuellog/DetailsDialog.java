@@ -15,9 +15,9 @@ import java.awt.event.KeyEvent;
 
 import static fuellog.I18n.t;
 
-/** Read-only details of one fill-up with delete and vehicle-filter actions. */
+/** Details of one fill-up with edit, delete and vehicle-filter actions. */
 final class DetailsDialog {
-    enum Result { CLOSE, DELETE, FILTER_VEHICLE }
+    enum Result { CLOSE, EDIT, DELETE, FILTER_VEHICLE }
 
     private DetailsDialog() {
     }
@@ -55,6 +55,11 @@ final class DetailsDialog {
             form.full(Form.note(t("Some values of this fill-up were estimated."), 280));
         }
 
+        JButton edit = new JButton(t("Edit…"));
+        edit.addActionListener(e -> {
+            result[0] = Result.EDIT;
+            dialog.dispose();
+        });
         JButton delete = new JButton(t("Delete fill-up…"));
         JButton filter = new JButton(t("Show only this vehicle"));
         JButton close = new JButton(t("Close"));
@@ -71,6 +76,7 @@ final class DetailsDialog {
         JPanel buttons = new JPanel(new BorderLayout());
         buttons.setBorder(BorderFactory.createEmptyBorder(6, 10, 10, 10));
         JPanel left = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        left.add(edit);
         left.add(delete);
         JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         right.add(filter);
@@ -84,6 +90,8 @@ final class DetailsDialog {
         dialog.getRootPane().registerKeyboardAction(e -> dialog.dispose(), KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW);
         Runnable deleteAction = delete::doClick;
+        dialog.getRootPane().registerKeyboardAction(e -> edit.doClick(), KeyStroke.getKeyStroke(KeyEvent.VK_F2, 0),
+            JComponent.WHEN_IN_FOCUSED_WINDOW);
         dialog.getRootPane().registerKeyboardAction(e -> deleteAction.run(), KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0),
             JComponent.WHEN_IN_FOCUSED_WINDOW);
         dialog.getRootPane().registerKeyboardAction(e -> deleteAction.run(), KeyStroke.getKeyStroke(KeyEvent.VK_BACK_SPACE, 0),
