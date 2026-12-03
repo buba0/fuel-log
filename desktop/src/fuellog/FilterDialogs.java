@@ -1,6 +1,8 @@
 package fuellog;
 
 import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JTextField;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -13,6 +15,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
 
 import static fuellog.I18n.t;
 
@@ -118,5 +121,84 @@ final class FilterDialogs {
         }
         if (file.getParentFile() != null) config.put("export_dir", file.getParentFile().getAbsolutePath());
         return new Export(f, ((MainWindow.Choice) sort.getSelectedItem()).value, file);
+    }
+    /**
+     * Asks for the fill-up filters, with ranges in {@code units}. Returns the new filters,
+     * {@link FillupFilter#NONE} for Clear, or null when cancelled.
+     */
+    static FillupFilter fillupFilter(Window owner, FillupFilter current, List<Row> stations, Units units, String currency) {
+        FillupFilter f = current.in(units);
+        JComboBox<MainWindow.Choice> station = new JComboBox<>();
+        station.addItem(new MainWindow.Choice("", t("All stations")));
+        for (Row r : stations) {
+            station.addItem(new MainWindow.Choice(r.id(), r.text("name") + (r.text("location").isEmpty() ? "" : " · " + r.text("location"))));
+        }
+        if (!f.stationId.isEmpty()) {
+            MainWindow.Choice selected = new MainWindow.Choice(f.stationId, f.stationName);
+            station.setSelectedItem(selected);
+            if (!selected.equals(station.getSelectedItem())) {
+                station.addItem(selected);
+                station.setSelectedItem(selected);
+            }
+        }
+        JComboBox<MainWindow.Choice> fuel = choices(t("All fuel types"), DirectoryDialogs.FUEL_TYPES, f.fuelType);
+        JComboBox<MainWindow.Choice> flag = choices(t("All fill-ups"), FillupFilter.FLAGS, f.flag);
+        JTextField[] fields = new JTextField[6];
+        for (int i = 0; i < 6; i++) {
+            Double v = i % 2 == 0 ? f.min(i / 2) : f.max(i / 2);
+            fields[i] = new JTextField(Fmt.plain(v, 3), 7);
+        }
+        String[] labels = {String.format(t("Fuel added (%s):"), units.volume), String.format(t("Price (%s):"), currency + "/" + units.volume),
+            String.format(t("Paid (%s):"), currency)};
+        Form form = new Form();
+        form.add(t("Station:"), station);
+        form.add(t("Fuel type:"), fuel);
+        form.add(t("Show:"), flag);
+        for (int i = 0; i < 3; i++) {
+            JPanel range = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+            fields[i * 2].setToolTipText(t("Minimum"));
+            fields[i * 2 + 1].setToolTipText(t("Maximum"));
+            range.add(fields[i * 2]);
+            range.add(new javax.swing.JLabel("–"));
+            range.add(fields[i * 2 + 1]);
+            JLabel label = form.add(labels[i], range);
+            label.setLabelFor(fields[i * 2]);
+        }
+        form.full(Form.note(t("Leave a field empty for no limit. Distance and economy are still measured from each vehicle's previous fill-up, even when that one is hidden."), 340));
+        Mnemonics.assign(form, java.util.Set.of());
+        Object[] options = {t("Apply"), t("Clear filters"), t("Cancel")};
+        while (true) {
+            int answer = JOptionPane.showOptionDialog(owner, form, t("Filter fill-ups"), JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]);
+            if (answer == 1) return FillupFilter.NONE;
+            if (answer != 0) return null;
+            Double[] bounds = new Double[6];
+            String error = null;
+            for (int i = 0; i < 6 && error == null; i++) {
+                String text = fields[i].getText().trim();
+                if (text.isEmpty()) continue;
+                bounds[i] = Fmt.parse(text);
+                if (bounds[i] == null) error = String.format(t("Check the value entered for %s."), labels[i / 2].replace(":", ""));
+            }
+            if (error == null) {
+                try {
+                    MainWindow.Choice st = (MainWindow.Choice) station.getSelectedItem();
+                    return new FillupFilter(st == null ? "" : st.value, st == null || st.value.isEmpty() ? "" : st.label,
+                        ((MainWindow.Choice) fuel.getSelectedItem()).value, ((MainWindow.Choice) flag.getSelectedItem()).value, bounds, units);
+                } catch (IllegalArgumentException ex) {
+                    error = ex.getMessage();
+                }
+            }
+            JOptionPane.showMessageDialog(owner, error, t("Filter fill-ups"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private static JComboBox<MainWindow.Choice> choices(String all, String[][] table, String selected) {
+        JComboBox<MainWindow.Choice> combo = new JComboBox<>();
+        combo.addItem(new MainWindow.Choice("", all));
+        for (String[] row : table) combo.addItem(new MainWindow.Choice(row[0], t(row[1])));
+        combo.setSelectedItem(new MainWindow.Choice(selected, ""));
+        if (combo.getSelectedIndex() < 0) combo.setSelectedIndex(0);
+        return combo;
     }
 }

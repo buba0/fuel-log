@@ -15,6 +15,20 @@ Send the token in the `Authorization: Bearer` header. Keep it in a protected sec
 
 Either endpoint accepts optional `from` and `to` in inclusive `YYYY-MM-DD` format, and `car_id` for a specific vehicle owned by the account. Read the vehicle ID from `car_id` on a fill-up in the JSON response. With no filters, the response contains lifetime data. Interval measurements are attributed to the ending fill-up.
 
+The JSON response (not the metrics) and the fill-up export also accept fill-up filters:
+
+| Parameter | Meaning |
+| --- | --- |
+| `station_id` | One station owned by the account |
+| `fuel_type` | The vehicle's fuel type: `petrol`, `diesel`, `lpg`, `hybrid`, `electric` or `other` |
+| `flag` | `alert` (an open fuel economy alert), `estimated` (estimated tank level or odometer), `gifted` (zero price) or `paid` |
+| `min_volume`, `max_volume` | Fuel added, inclusive |
+| `min_price`, `max_price` | Price per unit, inclusive |
+| `min_total`, `max_total` | Total paid in the account currency, inclusive |
+| `range_units` | Units of the volume and price ranges: `metric` (litres, price per litre; default), `us` or `uk` (gallons, price per gallon) |
+
+Ranges compare values rounded as the web history shows them: volume and total to 2 decimals, price to 3. A filtered-out fill-up still counts as its vehicle's previous reading, so the distance and economy of the remaining fill-ups do not change, and the statistics cover only the remaining fill-ups. The response's `filters` object echoes the filters the server applied; servers without filter support omit it and ignore the parameters. Invalid filters return HTTP 400 with an `error` message. The Prometheus metrics ignore these filters.
+
 API units are kilometers, liters, liters per 100 kilometers, and days. Monetary amounts are in the account's currency, and unit prices are per liter. Display preferences affect the website and downloads. API values stay in these canonical units. JSON uses `null` for unavailable calculated measurements, and Prometheus omits those samples.
 
 Example using Bash. The token is read without echoing it and provided to curl over stdin. Replace fuel.example.com with your deployment address.
@@ -178,7 +192,7 @@ Missing or other-account tasks and records return 404.
 
 ## Download fill-ups
 
-`GET /?page=api&resource=export&format=csv` returns the same file as the web history's download menu. `format` is `csv`, `xlsx`, `txt`, `docx` or `json`. Optional `from`, `to`, `car_id` and `sort` (`date_desc`, `date_asc`, `distance_desc`, `economy_asc`, `economy_desc` or `paid_desc`) filter and order the rows, and `lang` (`en` or `pl`) chooses the column headings (default: the account language). Values use the account's display units and currency. Invalid formats or dates return 400.
+`GET /?page=api&resource=export&format=csv` returns the same file as the web history's download menu. `format` is `csv`, `xlsx`, `txt`, `docx` or `json`. Optional `from`, `to`, `car_id` and `sort` (`date_desc`, `date_asc`, `distance_desc`, `economy_asc`, `economy_desc` or `paid_desc`) filter and order the rows, the fill-up filters above (`station_id`, `fuel_type`, `flag`, the ranges and `range_units`) narrow them, and `lang` (`en` or `pl`) chooses the column headings (default: the account language). Values use the account's display units and currency. Invalid formats, dates or filters return 400. Servers that apply the fill-up filters send the response header `X-Fuel-Log-Filters: 1`.
 
 ## Errors
 

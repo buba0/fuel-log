@@ -38,6 +38,7 @@ final class Shortcuts {
             {m + "1 … " + m + "7", t("Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts, Maintenance")},
             {m + "Shift+E", t("Export fill-ups")},
             {m + "F", t("Search fill-ups")},
+            {m + "Shift+F", t("Filter fill-ups")},
             {m + "G", t("Focus chart")},
             {m + "P", t("Choose period")},
             {m + "E", t("Choose vehicle")},

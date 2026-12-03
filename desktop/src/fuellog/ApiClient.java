@@ -160,13 +160,24 @@ public final class ApiClient {
 
     /** Statistics and fill-ups limited to an inclusive date range (either end may be null) and one vehicle. */
     public Snapshot snapshot(String from, String to, String carId) throws ApiException {
+        return snapshot(from, to, carId, FillupFilter.NONE);
+    }
+
+    /**
+     * Statistics and fill-ups for a date range, vehicle and fill-up filters. A server that does not
+     * report the filters back predates them, and is reported as outdated rather than showing
+     * unfiltered data as filtered.
+     */
+    public Snapshot snapshot(String from, String to, String carId, FillupFilter filter) throws ApiException {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("page", "api");
         query.put("format", "json");
         if (from != null && !from.isEmpty()) query.put("from", from);
         if (to != null && !to.isEmpty()) query.put("to", to);
         if (carId != null && !carId.isEmpty()) query.put("car_id", carId);
+        query.putAll(filter.query());
         Map<String, Object> object = send("GET", uri(false, query), null);
+        if (filter.active() && !(object.get("filters") instanceof Map)) throw outdated();
         Object rows = object.get("fillups");
         Object stats = object.get("statistics");
         if (!(rows instanceof List) || !(stats instanceof Map)) {
@@ -364,6 +375,11 @@ public final class ApiClient {
      * same filters as the web history page. {@code lang} chooses the column headings (en or pl).
      */
     public Download export(String format, String from, String to, String carId, String sort, String lang) throws ApiException {
+        return export(format, from, to, carId, sort, lang, FillupFilter.NONE);
+    }
+
+    /** Like {@link #export(String, String, String, String, String, String)}, also applying fill-up filters. */
+    public Download export(String format, String from, String to, String carId, String sort, String lang, FillupFilter filter) throws ApiException {
         Map<String, String> query = new LinkedHashMap<>();
         query.put("page", "api");
         query.put("resource", "export");
@@ -373,6 +389,7 @@ public final class ApiClient {
         if (carId != null && !carId.isEmpty()) query.put("car_id", carId);
         if (sort != null) query.put("sort", sort);
         if (lang != null) query.put("lang", lang);
+        query.putAll(filter.query());
         HttpRequest request = HttpRequest.newBuilder(uri(false, query)).timeout(TIMEOUT)
             .header("Authorization", "Bearer " + token).GET().build();
         HttpResponse<byte[]> response;
@@ -386,6 +403,9 @@ public final class ApiClient {
         }
         String type = response.headers().firstValue("Content-Type").orElse("");
         String disposition = response.headers().firstValue("Content-Disposition").orElse("");
+        if (response.statusCode() == 200 && filter.active() && response.headers().firstValue("X-Fuel-Log-Filters").isEmpty()) {
+            throw outdated(); // An older server ignored the filters.
+        }
         if (response.statusCode() == 200 && disposition.contains("attachment")) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("filename=\"([^\"/\\\\]+)\"").matcher(disposition);
             return new Download(response.body(), m.find() ? m.group(1) : "fuel-log-fillups." + format);

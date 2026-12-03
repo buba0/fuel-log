@@ -105,6 +105,9 @@ public final class MainWindow extends JFrame {
     private boolean updatingPeriod;
     private final JComboBox<Choice> period = new JComboBox<>();
     private final JComboBox<Choice> vehicle = new JComboBox<>();
+    private final JButton filterButton = new JButton();
+    /** Station, fuel type, kind and range filters for fill-ups; not saved between runs. */
+    private FillupFilter fillupFilter = FillupFilter.NONE;
     private final JLabel status = new JLabel(" ");
     private final JProgressBar busy = new JProgressBar();
     private final Action refreshAction;
@@ -286,9 +289,16 @@ public final class MainWindow extends JFrame {
         view.add(search);
         view.add(chart);
         view.addSeparator();
+        JMenuItem filterItem = new JMenuItem(t("Filter fill-ups…"));
+        filterItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_F, mask | java.awt.event.InputEvent.SHIFT_DOWN_MASK));
+        filterItem.addActionListener(e -> chooseFillupFilter());
+        JMenuItem clearFilter = new JMenuItem(t("Clear fill-up filters"));
+        clearFilter.addActionListener(e -> setFillupFilter(FillupFilter.NONE));
         view.add(periodItem);
         view.add(vehicleItem);
         view.add(allVehicles);
+        view.add(filterItem);
+        view.add(clearFilter);
 
         JMenu account = new JMenu(t("Account"));
         JMenuItem preferences = new JMenuItem(t("Preferences…"));
@@ -393,6 +403,11 @@ public final class MainWindow extends JFrame {
             if (!updatingVehicles) refresh();
         });
         bar.add(vehicle);
+        bar.add(Box.createHorizontalStrut(8));
+        filterButton.addActionListener(e -> chooseFillupFilter());
+        filterButton.setFocusable(false);
+        bar.add(filterButton);
+        updateFilterButton();
         bar.add(Box.createHorizontalGlue());
         return bar;
     }
@@ -423,6 +438,8 @@ public final class MainWindow extends JFrame {
         snapshot = null;
         client = null;
         carRows = List.of();
+        fillupFilter = FillupFilter.NONE; // station IDs belong to the account
+        updateFilterButton();
         stationRows = List.of();
         alertRows = List.of();
         maintenanceRows = List.of();
@@ -517,6 +534,7 @@ public final class MainWindow extends JFrame {
         String from = range[0];
         String to = range[1];
         String carId = v == null ? "" : v.value;
+        FillupFilter filter = fillupFilter;
         loadDirectory();
         loadAlerts();
         loadMaintenance();
@@ -527,7 +545,7 @@ public final class MainWindow extends JFrame {
         new SwingWorker<ApiClient.Snapshot, Void>() {
             @Override
             protected ApiClient.Snapshot doInBackground() throws Exception {
-                return api.snapshot(from, to, carId);
+                return api.snapshot(from, to, carId, filter);
             }
 
             @Override
@@ -696,7 +714,31 @@ public final class MainWindow extends JFrame {
     private String filterSummary() {
         Choice p = (Choice) period.getSelectedItem();
         Choice v = (Choice) vehicle.getSelectedItem();
-        return (p == null ? t("Lifetime") : p.label) + ", " + (v == null ? t("All vehicles") : v.label);
+        String summary = (p == null ? t("Lifetime") : p.label) + ", " + (v == null ? t("All vehicles") : v.label);
+        return fillupFilter.active() ? summary + ", " + fillupFilter.describe(snapshot == null ? "" : snapshot.currency) : summary;
+    }
+
+    /** View → Filter fill-ups and the toolbar button. */
+    private void chooseFillupFilter() {
+        if (client == null) return;
+        FillupFilter chosen = FilterDialogs.fillupFilter(this, fillupFilter, stationRows == null ? List.of() : stationRows, config.units(),
+            snapshot == null ? "" : snapshot.currency);
+        if (chosen != null) setFillupFilter(chosen);
+    }
+
+    private void setFillupFilter(FillupFilter filter) {
+        if (filter == fillupFilter || !filter.active() && !fillupFilter.active()) return;
+        fillupFilter = filter;
+        updateFilterButton();
+        refresh();
+    }
+
+    private void updateFilterButton() {
+        int n = fillupFilter.count();
+        filterButton.setText(n == 0 ? t("Filters…") : String.format(t("Filters (%d)…"), n));
+        filterButton.setFont(filterButton.getFont().deriveFont(n == 0 ? Font.PLAIN : Font.BOLD));
+        filterButton.setToolTipText(n == 0 ? t("Filter fill-ups by station, fuel type, kind, amount, price or total")
+            : fillupFilter.describe(snapshot == null ? "" : snapshot.currency));
     }
 
     // ----- Vehicles, stations, alerts -----
@@ -1050,8 +1092,9 @@ public final class MainWindow extends JFrame {
         String[] r = range(p == null ? "0" : p.value);
         String lang = I18n.locale().getLanguage().equals("pl") ? "pl" : "en";
         ApiClient api = client;
+        FillupFilter filter = fillupFilter;
         background(t("Exporting…"), () -> {
-            ApiClient.Download download = api.export(choice.format, r[0], r[1], v == null ? "" : v.value, choice.sort, lang);
+            ApiClient.Download download = api.export(choice.format, r[0], r[1], v == null ? "" : v.value, choice.sort, lang, filter);
             java.nio.file.Files.write(choice.file.toPath(), download.data);
             return choice.file;
         }, file -> setStatus(String.format(t("Saved %s"), file.getAbsolutePath()), false));

@@ -154,8 +154,9 @@ To replace a saved token, paste a new one in the same dialog. Leave the field em
 
 - **Period**: Lifetime, Last 30, 90 or 365 days, This year, or **Custom…**, which asks for a start and end date. This is sent to the server as `from` and `to` (`YYYY-MM-DD`), so all statistics are recalculated on the server exactly as on the web dashboard.
 - **Vehicle**: All vehicles or one vehicle (`car_id`). The list comes from your account's vehicles.
+- **Filters…** (Ctrl+Shift+F, or View → Filter fill-ups…): station, fuel type, kind of fill-up (with an alert, with estimated values, gifted fuel, paid fuel), and minimum and maximum fuel added, price per unit and total paid, in the display units. When filters are active the button reads **Filters (n)…** in bold and its tooltip lists them. **Clear filters** in the dialog, or View → Clear fill-up filters, removes them.
 
-The filters apply to the Dashboard, Fill-ups and Fuel prices tabs and to exports. The selected period, including a custom range, is remembered between runs.
+The filters apply to the Dashboard, Fill-ups and Fuel prices tabs and to exports. The server applies them, so the totals and averages cover only the matching fill-ups, while each fill-up's distance and economy are still measured from the vehicle's previous fill-up. The selected period, including a custom range, is remembered between runs. The fill-up filters are not: they reset when the app starts or connects to another account. Fill-up filters need a server from the same release; an older server shows *This feature needs a newer Fuel Log server* instead of unfiltered data.
 
 ### Fill-ups tab
 
@@ -237,6 +238,7 @@ Press **F1** (Help → Keyboard shortcuts) for this list inside the app. On macO
 | Ctrl+1 … Ctrl+7 (or Alt+1 … Alt+7) | Dashboard, Fill-ups, Vehicles, Stations, Fuel prices, Alerts, Maintenance tab |
 | Ctrl+Shift+E | Export fill-ups |
 | Ctrl+F | Fill-ups tab with the cursor in the search field |
+| Ctrl+Shift+F | Filter fill-ups (station, fuel type, kind, ranges) |
 | Ctrl+G | Move keyboard focus to the chart |
 | Ctrl+P | Open the Period list (arrow keys, then Enter) |
 | Ctrl+E | Open the Vehicle list |
@@ -342,11 +344,12 @@ The test runner (`test/fuellog/Tests.java`) uses no libraries and covers:
 - settings and token persistence, file permissions and token format checks
 - the Polish translation table, including matching `%d`/`%s` placeholders, and a check that every UI string has a translation
 - the odometer estimate and price statistics
+- fill-up filters: the query sent to the server, validation, and range conversion when the display units change
 - the updater: version ordering, picking the newest published desktop release, package names per platform, how each kind of installation is updated, quoting of paths with spaces and apostrophes in the install scripts, verified, cancelled and rejected downloads from a local server, and the Linux folder swap run for real.
 
 `packaging/update-test.sh` goes further, and the Desktop packages workflow runs it on Windows, macOS and Linux. It packages the same sources as version 1.0.0 and installs that package the way a user would (with `msiexec` on Windows, by copying the app out of the disk image on macOS, by unpacking on Linux). Then it lets the installed copy update itself to the current package with its own updater, and checks that the new version is installed and started again. The script calls the app's `--install-update <file> --restart` option, which exists for this test.
 
-**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, download CSV and Excel exports, and create, complete, edit and delete a maintenance task on the first vehicle (the task is deleted again). The Excel export needs PHP's `zip` extension on the server.
+**End-to-end API tests** run against a real server when you set two environment variables. Use a **disposable test account**: the tests create, edit and delete a fill-up, check that the server rejects an odometer conflict (422), and check the 404 and 401 responses. They also create and rename a vehicle and a station (these cannot be deleted, so they stay in the account), change and restore the preferences, create and revoke a token, check the alerts, download CSV and Excel exports, check that station, range and kind filters reach the statistics, list and export, and create, complete, edit and delete a maintenance task on the first vehicle (the task is deleted again). The Excel export needs PHP's `zip` extension on the server.
 
 ```sh
 FUEL_LOG_TEST_URL=http://127.0.0.1:8080/ FUEL_LOG_TEST_TOKEN=… ./build.sh test
@@ -373,7 +376,8 @@ All sources are in `src/fuellog/` (one package, about 6,700 lines):
 | `EditDialog.java` | Shared shell for edit forms: validation, Save/Cancel keys, background save |
 | `DirectoryDialogs.java` | Vehicle and station forms |
 | `AccountDialogs.java` | Account preferences and API tokens dialogs |
-| `FilterDialogs.java` | Custom period and export dialogs |
+| `FilterDialogs.java` | Custom period, fill-up filter and export dialogs |
+| `FillupFilter.java` | Station, fuel type, kind and range filters sent to the server |
 | `MaintenancePanel.java` | Maintenance tab: task list, status colours, details |
 | `MaintenanceDialogs.java` | Add/edit task, mark done and service history dialogs |
 | `ConnectionDialog.java` | Server and token entry with a connection test |
