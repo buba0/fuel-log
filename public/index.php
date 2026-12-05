@@ -34,12 +34,13 @@ try {
     }
     $config = require $path;
     date_default_timezone_set($config['timezone'] ?? 'Europe/Warsaw');
+    auth_users($config);
     $pdo = db($config);
     if (input($_GET, 'page') === 'api') {
         api_response($pdo);
     }
     $user = isset($_SESSION['user_id'])
-        ? query($pdo, 'SELECT * FROM users WHERE id = ?', [$_SESSION['user_id']])->fetch()
+        ? query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.id = ?', [$_SESSION['user_id']])->fetch()
         : false;
     if ($user) {
         set_language($user['language'] ?? 'en');

@@ -6,8 +6,8 @@ function api_response(PDO $pdo): never
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     $hash = preg_match('/^Bearer ([a-f0-9]{64})$/D', $auth, $match) ? hash('sha256', $match[1]) : '';
     $personal = $hash ? query($pdo, 'SELECT user_id FROM api_tokens WHERE token_hash = ?', [$hash])->fetchColumn() : false;
-    $user = $hash ? query($pdo, 'SELECT * FROM users WHERE api_token_hash = ? OR grafana_token_hash = ?', [$hash, $hash])->fetch() : false;
-    if ($personal) { $user = query($pdo, 'SELECT * FROM users WHERE id = ?', [$personal])->fetch(); }
+    $user = $hash ? query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.api_token_hash = ? OR p.grafana_token_hash = ?', [$hash, $hash])->fetch() : false;
+    if ($personal) { $user = query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.id = ?', [$personal])->fetch(); }
     if (!$user) {
         http_response_code(401);
         header('Content-Type: application/json');
@@ -253,7 +253,7 @@ function api_write(PDO $pdo, array $user, string $method, string $resource, stri
                 api_json(['id' => $saved], $record ? 200 : 201);
             case 'settings':
                 persist_settings($pdo, $userId);
-                api_json(api_settings(query($pdo, 'SELECT * FROM users WHERE id = ?', [$userId])->fetch()));
+                api_json(api_settings(query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.id = ?', [$userId])->fetch()));
             case 'tokens':
                 $token = create_api_token($pdo, $userId, input($_POST, 'name'));
                 api_json(['id' => (int) $pdo->lastInsertId(), 'token' => $token], 201);

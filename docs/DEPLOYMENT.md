@@ -19,10 +19,17 @@ CREATE USER 'fuel_log'@'192.0.2.42' IDENTIFIED BY RANDOM PASSWORD;
 GRANT SELECT, INSERT, UPDATE, DELETE ON fuel_log.* TO 'fuel_log'@'192.0.2.42';
 ```
 
-From the checkout, import the schema with an administrator account. Replace `DB_HOST` and `DB_ADMIN` in the database commands.
+Accounts (username and password hash) live in a separate shared schema, `auth`, so other applications can sign people in with the same accounts. Fuel Log keeps only a per-account profile. From the checkout, import both schemas with an administrator account. Replace `DB_HOST` and `DB_ADMIN` in the database commands.
 
 ```sh
+mysql -h DB_HOST -u DB_ADMIN -p < database/auth-schema.sql
 mysql -h DB_HOST -u DB_ADMIN -p fuel_log < database/schema.sql
+```
+
+Fuel Log registers accounts and re-hashes passwords, so it needs write access to the shared table, and nothing else there. The schema name is the `auth_database` config key (default `auth`).
+
+```sql
+GRANT SELECT, INSERT, UPDATE (password_hash) ON auth.users TO 'fuel_log'@'10.0.0.42';
 ```
 
 ### Install the app files and settings
@@ -110,3 +117,5 @@ For subsequent upgrades follow the manual upgrade procedure above; rerunning set
 Apply `database/migrations/004-api-tokens.sql` before deploying multiple-token support. This additive table keeps existing personal and Grafana tokens valid. Fresh installations already include it in schema.sql.
 
 Apply `database/migrations/005-maintenance.sql` **before** switching to a release with maintenance reminders. It adds the `maintenance_tasks` and `maintenance_log` tables. The dashboard and the metrics endpoint read them, so a release without the tables returns errors. The existing application account's SELECT, INSERT, UPDATE and DELETE grant covers the new tables. Fresh installations already include them in schema.sql.
+
+Apply `database/migrations/006-shared-accounts.sql` before deploying the release that reads accounts from the shared schema. Back up first, then run `database/auth-schema.sql` and the migration as the database administrator, grant the application account the privileges above on `auth.users` before switching releases, and add `auth_database` to the config if the schema is not named `auth`. The migration copies ids, usernames and password hashes, renames `users` to `profiles` and drops the moved columns, so existing data stays linked. Any other application that read `fuel_log.users` must be pointed at `auth.users`, and its old grant on `fuel_log.users` revoked.

@@ -13,12 +13,20 @@ if mysql -Nse "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_
     echo "Database fuel_log already exists. Use the manual deployment guide."
     exit 1
 fi
+if mysql -Nse "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='auth'" | read -r existing; then
+    echo "Database auth already exists. Use the manual deployment guide."
+    exit 1
+fi
 git clone --depth 1 https://github.com/buba0/fuel-log.git /var/www/fuel-log
 db_password=$(openssl rand -hex 32)
 mysql <<SQL
 CREATE DATABASE fuel_log CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'fuel_log'@'127.0.0.1' IDENTIFIED BY '$db_password';
 GRANT SELECT, INSERT, UPDATE, DELETE ON fuel_log.* TO 'fuel_log'@'127.0.0.1';
+SQL
+mysql < /var/www/fuel-log/database/auth-schema.sql
+mysql <<SQL
+GRANT SELECT, INSERT, UPDATE (password_hash) ON auth.users TO 'fuel_log'@'127.0.0.1';
 SQL
 mysql fuel_log < /var/www/fuel-log/database/schema.sql
 install -d -m 0750 -o root -g www-data /etc/fuel-log
@@ -29,6 +37,7 @@ return [
     'dsn' => 'mysql:host=127.0.0.1;dbname=fuel_log;charset=utf8mb4',
     'username' => 'fuel_log',
     'password' => '$db_password',
+    'auth_database' => 'auth',
     'timezone' => 'UTC',
     'allow_signup' => true,
 ];
