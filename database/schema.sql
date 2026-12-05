@@ -1,7 +1,7 @@
-CREATE TABLE IF NOT EXISTS users (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    username VARCHAR(48) NOT NULL,
-    password_hash VARCHAR(255) NOT NULL,
+-- Per-account Fuel Log settings. `id` is the account id in the shared accounts schema
+-- (database/auth-schema.sql); usernames and passwords are not stored here.
+CREATE TABLE IF NOT EXISTS profiles (
+    id BIGINT UNSIGNED NOT NULL,
     currency CHAR(3) NOT NULL DEFAULT 'PLN',
     language CHAR(2) NOT NULL DEFAULT 'en',
     unit_preset VARCHAR(8) NOT NULL DEFAULT 'metric',
@@ -14,8 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
     grafana_token_hash CHAR(64) NULL,
     default_car_id BIGINT UNSIGNED NULL,
     default_station_id BIGINT UNSIGNED NULL,
-    PRIMARY KEY (id),
-    UNIQUE KEY users_username (username)
+    PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS cars (
@@ -33,7 +32,7 @@ CREATE TABLE IF NOT EXISTS cars (
     fuel_metering TINYINT NOT NULL DEFAULT 0,
     PRIMARY KEY (id),
     UNIQUE KEY cars_owner_id (user_id, id),
-    CONSTRAINT cars_owner_fk FOREIGN KEY (user_id) REFERENCES users(id)
+    CONSTRAINT cars_owner_fk FOREIGN KEY (user_id) REFERENCES profiles(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS stations (
@@ -43,7 +42,7 @@ CREATE TABLE IF NOT EXISTS stations (
     location VARCHAR(150) NOT NULL DEFAULT '',
     PRIMARY KEY (id),
     UNIQUE KEY stations_owner_id (user_id, id),
-    CONSTRAINT stations_owner_fk FOREIGN KEY (user_id) REFERENCES users(id)
+    CONSTRAINT stations_owner_fk FOREIGN KEY (user_id) REFERENCES profiles(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS fillups (
@@ -79,5 +78,5 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     PRIMARY KEY (id),
     UNIQUE KEY api_tokens_hash (token_hash),
     KEY api_tokens_owner (user_id),
-    CONSTRAINT api_tokens_user_fk FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    CONSTRAINT api_tokens_user_fk FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -44,9 +44,9 @@ sudo sha256sum /etc/prometheus/fuel-log.token
 As a database administrator, save the hex hash for the account you want to monitor. To revoke the service token, set `grafana_token_hash` to `NULL` for that account.
 
 ```sql
-UPDATE users
+UPDATE profiles
 SET grafana_token_hash = 'HEX_HASH_FROM_SHA256SUM'
-WHERE username = 'MONITORED_USERNAME';
+WHERE id = (SELECT id FROM auth.users WHERE username = 'MONITORED_USERNAME');
 ```
 
 Configure a job to scrape the metrics endpoint every 30 seconds.

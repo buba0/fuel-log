@@ -6,8 +6,8 @@ function api_response(PDO $pdo): never
     $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
     $hash = preg_match('/^Bearer ([a-f0-9]{64})$/D', $auth, $match) ? hash('sha256', $match[1]) : '';
     $personal = $hash ? query($pdo, 'SELECT user_id FROM api_tokens WHERE token_hash = ?', [$hash])->fetchColumn() : false;
-    $user = $hash ? query($pdo, 'SELECT * FROM users WHERE api_token_hash = ? OR grafana_token_hash = ?', [$hash, $hash])->fetch() : false;
-    if ($personal) { $user = query($pdo, 'SELECT * FROM users WHERE id = ?', [$personal])->fetch(); }
+    $user = $hash ? query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.api_token_hash = ? OR p.grafana_token_hash = ?', [$hash, $hash])->fetch() : false;
+    if ($personal) { $user = query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.id = ?', [$personal])->fetch(); }
     if (!$user) {
         http_response_code(401);
         header('Content-Type: application/json');

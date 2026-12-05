@@ -33,12 +33,13 @@ try {
     }
     $config = require $path;
     date_default_timezone_set($config['timezone'] ?? 'Europe/Warsaw');
+    auth_users($config);
     $pdo = db($config);
     if (input($_GET, 'page') === 'api') {
         api_response($pdo);
     }
     $user = isset($_SESSION['user_id'])
-        ? query($pdo, 'SELECT * FROM users WHERE id = ?', [$_SESSION['user_id']])->fetch()
+        ? query($pdo, 'SELECT p.*, a.username FROM profiles p JOIN ' . auth_users() . ' a ON a.id = p.id WHERE p.id = ?', [$_SESSION['user_id']])->fetch()
         : false;
     if ($user) {
         set_language($user['language'] ?? 'en');
@@ -142,7 +143,7 @@ try {
                         }
                         query($pdo, 'INSERT INTO api_tokens (user_id, name, token_hash) VALUES (?, ?, ?)', [$userId, $name, hash('sha256', $token)]);
                     } elseif (input($_POST, 'token_id') === 'legacy') {
-                        query($pdo, 'UPDATE users SET api_token_hash = NULL WHERE id = ?', [$userId]);
+                        query($pdo, 'UPDATE profiles SET api_token_hash = NULL WHERE id = ?', [$userId]);
                     } else {
                         $tokenId = id_value($_POST, 'token_id');
                         if (!$tokenId) { throw new FormError(t('Choose a valid action.')); }

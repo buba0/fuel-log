@@ -17,6 +17,24 @@ function db(array $config): PDO
     ]);
 }
 
+/**
+ * Accounts (id, username, password_hash) live in a schema shared with other apps, not in
+ * Fuel Log's own schema. Fuel Log keeps only a per-account profile (`profiles.id` = shared id).
+ * The schema name comes from the optional `auth_database` config key.
+ */
+function auth_users(?array $config = null): string
+{
+    static $table = null;
+    if ($config !== null) {
+        $schema = (string) ($config['auth_database'] ?? 'auth');
+        if (!preg_match('/^[A-Za-z0-9_]{1,64}$/D', $schema)) {
+            throw new RuntimeException('auth_database must be a plain schema name.');
+        }
+        $table = "`$schema`.users";
+    }
+    return $table ?? throw new LogicException('Accounts schema is not configured.');
+}
+
 function query(PDO $pdo, string $sql, array $args = []): PDOStatement
 {
     $statement = $pdo->prepare($sql);
@@ -148,9 +166,9 @@ function authenticate(PDO $pdo, string $page): never
         $hash = password_hash($password, PASSWORD_BCRYPT);
         $pdo->beginTransaction();
         try {
-            query($pdo, 'INSERT INTO users (username, password_hash, language) VALUES (?, ?, ?)',
-                [$username, $hash, language()]);
+            query($pdo, 'INSERT INTO ' . auth_users() . ' (username, password_hash) VALUES (?, ?)', [$username, $hash]);
             $userId = (int) $pdo->lastInsertId();
+            query($pdo, 'INSERT INTO profiles (id, language) VALUES (?, ?)', [$userId, language()]);
             $pdo->commit();
         } catch (PDOException $exception) {
             $pdo->rollBack();
@@ -160,7 +178,7 @@ function authenticate(PDO $pdo, string $page): never
             throw $exception;
         }
     } else {
-        $account = query($pdo, 'SELECT id, password_hash FROM users WHERE username = ?', [$username])->fetch();
+        $account = query($pdo, 'SELECT id, password_hash FROM ' . auth_users() . ' WHERE username = ?', [$username])->fetch();
         $hash = $account['password_hash'] ?? '$2y$10$Ojn/jbkxTufGKBo/eN9oCerF4kQUGkKsXPRPz6WZIJN9PJjKAvsWO';
         $valid = strlen($password) <= 72 && !str_contains($password, "\0") && password_verify($password, $hash);
         if (!$valid || !$account) {
@@ -168,8 +186,10 @@ function authenticate(PDO $pdo, string $page): never
         }
         $userId = (int) $account['id'];
         if (password_needs_rehash($hash, PASSWORD_DEFAULT)) {
-            query($pdo, 'UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $userId]);
+            query($pdo, 'UPDATE ' . auth_users() . ' SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $userId]);
         }
+        // Accounts created in another app have no Fuel Log profile yet.
+        query($pdo, 'INSERT IGNORE INTO profiles (id, language) VALUES (?, ?)', [$userId, language()]);
     }
     session_regenerate_id(true);
     $_SESSION = ['user_id' => $userId, 'csrf' => bin2hex(random_bytes(32)), 'language' => language()];
@@ -305,8 +325,8 @@ function save_settings(PDO $pdo, int $userId): never
     if (($defaultCar && !my_record($pdo, 'car', $userId, $defaultCar)) || ($defaultStation && !my_record($pdo, 'station', $userId, $defaultStation))) {
         throw new FormError(t('Choose a vehicle, station and valid fill-up date.'));
     }
-    query($pdo, 'UPDATE users SET default_car_id = ?, default_station_id = ? WHERE id = ?', [$defaultCar ?: null, $defaultStation ?: null, $userId]);
-    query($pdo, 'UPDATE users SET currency = ?, unit_preset = ?, unit_distance = ?, unit_volume = ?,
+    query($pdo, 'UPDATE profiles SET default_car_id = ?, default_station_id = ? WHERE id = ?', [$defaultCar ?: null, $defaultStation ?: null, $userId]);
+    query($pdo, 'UPDATE profiles SET currency = ?, unit_preset = ?, unit_distance = ?, unit_volume = ?,
         unit_economy = ?, unit_price = ?, language = ?, theme = ? WHERE id = ?', [$currency, $preset, ...array_values($units), $locale, $theme, $userId]);
     go('settings', notice: 'Preferences saved.');
 }
