@@ -1,6 +1,6 @@
 -- Move usernames and password hashes out of Fuel Log into the shared accounts schema.
 -- Run as a database administrator on a server that already has Fuel Log data, in the Fuel Log
--- schema (e.g. `mysql fuel_log < 005-shared-accounts.sql`), after taking a backup and before
+-- schema (e.g. `mysql fuel_log < 006-shared-accounts.sql`), after taking a backup and before
 -- deploying the matching release. Account ids are kept, so all existing data stays linked.
 -- Assumes the accounts schema is named `auth` (the `auth_database` config default).
 

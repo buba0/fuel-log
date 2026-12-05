@@ -86,7 +86,7 @@ function fuel_convert(float $value, string $dimension, string $unit, bool $toMet
  * Return statistics in canonical metric units. Dates are inclusive ISO calendar dates.
  * An interval's distance, duration and calculated economy belong to its later fill-up.
  */
-function fuel_telemetry(array $rows, ?string $start = null, ?string $end = null): array
+function fuel_telemetry(array $rows, ?string $start = null, ?string $end = null, ?callable $include = null): array
 {
     usort($rows, static function (array $left, array $right): int {
         return strcmp($left['filled_at'], $right['filled_at'])
@@ -117,6 +117,10 @@ function fuel_telemetry(array $rows, ?string $start = null, ?string $end = null)
         $previous = $previousByCar[$carId] ?? null;
         $previousByCar[$carId] = $row;
         if ($start !== null && $date < $start) {
+            continue;
+        }
+        // A filtered-out fill-up still served as the previous reading above.
+        if ($include !== null && !$include($row)) {
             continue;
         }
 

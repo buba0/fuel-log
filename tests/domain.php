@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 require dirname(__DIR__) . '/src/anomalies.php';
+require dirname(__DIR__) . '/src/maintenance.php';
+require dirname(__DIR__) . '/src/filters.php';
 
 function expectSame(mixed $actual, mixed $expected, string $description): void
 {
@@ -183,3 +185,121 @@ $gifted = fuel_telemetry([
 expectNear($gifted['total_liters'], 30, 'Gifted fuel counts in volume');
 expectNear($gifted['avg_price_per_liter'], 5, 'Gifted fuel excluded from price denominator');
 expectNear($gifted['distance_km'], 100, 'Gifted fuel preserves distance');
+
+// Maintenance reminders.
+expectSame(maintenance_add_months('2026-01-31', 1), '2026-02-28', 'Month end clamps to February');
+expectSame(maintenance_add_months('2028-01-31', 1), '2028-02-29', 'Month end clamps to a leap day');
+expectSame(maintenance_add_months('2026-11-15', 3), '2027-02-15', 'Months roll over the year');
+expectSame(maintenance_add_months('2026-03-31', 12), '2027-03-31', 'Twelve months keeps the day');
+
+$oil = ['interval_km' => '15000.000', 'interval_months' => null];
+$done = ['done_at' => '2026-01-10', 'odometer_km' => '40000.00000'];
+$s = maintenance_status($oil, $done, ['km' => '50000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['due_km'], $s['remaining_km'], $s['status'], $s['due_date']], [55000.0, 5000.0, 'ok', null], 'Distance-only task is ok');
+$s = maintenance_status($oil, $done, ['km' => '54000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['remaining_km'], $s['status']], [1000.0, 'soon'], 'Within 1,000 km is due soon');
+$s = maintenance_status($oil, $done, ['km' => '54000.5', 'date' => '2026-06-01'], '2026-06-05');
+expectSame($s['status'], 'soon', 'Inside the lead is due soon');
+$s = maintenance_status($oil, $done, ['km' => '55000', 'date' => '2026-06-01'], '2026-06-05');
+expectSame([$s['remaining_km'], $s['status']], [0.0, 'overdue'], 'Reaching the due distance is overdue');
+$s = maintenance_status(['interval_km' => 2000, 'interval_months' => null], $done, ['km' => 41850, 'date' => '2026-02-01'], '2026-02-02');
+expectSame($s['status'], 'soon', 'Short intervals use a 10% lead (200 km)');
+$s = maintenance_status(['interval_km' => 2000, 'interval_months' => null], $done, ['km' => 41750, 'date' => '2026-02-01'], '2026-02-02');
+expectSame($s['status'], 'ok', 'Outside the 10% lead is ok');
+$s = maintenance_status($oil, $done, null, '2026-06-05');
+expectSame([$s['current_km'], $s['remaining_km'], $s['status']], [40000.0, 15000.0, 'ok'], 'No fill-ups: the service reading is the current distance');
+$s = maintenance_status($oil, ['done_at' => '2026-01-10', 'odometer_km' => null], null, '2026-06-05');
+expectSame([$s['due_km'], $s['status']], [null, 'unknown'], 'Distance-only task without readings is unknown');
+
+$inspection = ['interval_km' => null, 'interval_months' => 12];
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-05-01');
+expectSame([$s['due_date'], $s['remaining_days'], $s['status']], ['2026-07-01', 61, 'ok'], 'Time-only task is ok');
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-06-01');
+expectSame([$s['remaining_days'], $s['status']], [30, 'soon'], 'Within 30 days is due soon');
+$s = maintenance_status($inspection, ['done_at' => '2025-07-01', 'odometer_km' => null], null, '2026-07-01');
+expectSame([$s['remaining_days'], $s['status']], [0, 'overdue'], 'Due date reached is overdue');
+$s = maintenance_status(['interval_km' => null, 'interval_months' => 1], ['done_at' => '2026-01-01', 'odometer_km' => null], null, '2026-01-29');
+expectSame($s['status'], 'soon', 'A one-month interval warns 3 days ahead');
+$s = maintenance_status(['interval_km' => null, 'interval_months' => 1], ['done_at' => '2026-01-01', 'odometer_km' => null], null, '2026-01-28');
+expectSame($s['status'], 'ok', 'A one-month interval is ok 4 days ahead');
+
+$both = ['interval_km' => 15000, 'interval_months' => 12];
+$s = maintenance_status($both, $done, ['km' => 42000, 'date' => '2027-01-01'], '2027-01-11');
+expectSame($s['status'], 'overdue', 'Whichever comes first: time overdue wins');
+$s = maintenance_status($both, $done, ['km' => 54500, 'date' => '2026-03-01'], '2026-03-02');
+expectSame($s['status'], 'soon', 'Whichever comes first: distance soon wins');
+expectSame(maintenance_status($both, null, null, '2026-03-02')['status'], 'unknown', 'No history is unknown');
+
+$sorted = maintenance_sort([
+    ['name' => 'B', 'car_name' => 'X', 'status' => 'ok', 'remaining_days' => 10, 'remaining_km' => null],
+    ['name' => 'A', 'car_name' => 'X', 'status' => 'overdue', 'remaining_days' => -3, 'remaining_km' => null],
+    ['name' => 'C', 'car_name' => 'X', 'status' => 'ok', 'remaining_days' => 5, 'remaining_km' => null],
+    ['name' => 'D', 'car_name' => 'X', 'status' => 'unknown', 'remaining_days' => null, 'remaining_km' => null],
+]);
+expectSame(array_column($sorted, 'name'), ['A', 'C', 'B', 'D'], 'Most urgent maintenance first');
+
+echo "Maintenance checks passed.\n";
+
+// Fill-up filters.
+$metric = ['distance' => 'km', 'volume' => 'l', 'economy' => 'l_100km', 'price' => 'l'];
+$us = ['distance' => 'mi', 'volume' => 'us_gal', 'economy' => 'mpg_us', 'price' => 'us_gal'];
+$fill = static fn(int $id, string $date, float $km, float $liters, float $price, int $station, array $extra = []): array => $extra + [
+    'id' => $id, 'car_id' => 1, 'station_id' => $station, 'fuel_type' => 'petrol', 'filled_at' => $date . ' 12:00:00',
+    'odometer_km' => $km, 'liters' => $liters, 'tank_before_liters' => 5.0, 'price_per_liter' => $price,
+    'total_paid' => round($liters * $price, 2), 'estimated_tank' => 0, 'estimated_odometer' => 0, 'anomaly_dismissed' => 0,
+];
+$rows = [
+    $fill(1, '2026-01-01', 1000, 40, 6.0, 10),
+    $fill(2, '2026-01-10', 1500, 30, 6.5, 20),
+    $fill(3, '2026-01-20', 2000, 35, 0.0, 10, ['estimated_odometer' => 1]),
+];
+$all = fuel_telemetry($rows);
+$atTen = fuel_telemetry($rows, null, null, fillup_filter_predicate(fillup_filters(['station_id' => '10'], $metric)));
+expectSame(array_column($atTen['in_range'], 'id'), [1, 3], 'Station filter keeps that station');
+expectSame($atTen['in_range'][1]['calculated_distance_km'], $all['in_range'][2]['calculated_distance_km'], 'A hidden neighbour stays the previous reading');
+expectSame($atTen['in_range'][1]['calculated_consumption_l_100km'], $all['in_range'][2]['calculated_consumption_l_100km'], 'Economy unchanged by the filter');
+expectSame([$atTen['fill_count'], $atTen['total_liters'], $atTen['total_paid']], [2, 75.0, 240.0], 'Totals cover the filtered fill-ups');
+expectSame(fillup_filter_predicate(fillup_no_filters($metric)), null, 'No filters, no predicate');
+$ids = static fn(array $filters): array => array_column(fuel_telemetry($rows, null, null, fillup_filter_predicate($filters, [2 => true]))['in_range'], 'id');
+expectSame($ids(fillup_filters(['flag' => 'gifted'], $metric)), [3], 'Gifted fuel filter');
+expectSame($ids(fillup_filters(['flag' => 'paid'], $metric)), [1, 2], 'Paid fuel filter');
+expectSame($ids(fillup_filters(['flag' => 'estimated'], $metric)), [3], 'Estimated values filter');
+expectSame($ids(fillup_filters(['flag' => 'alert'], $metric)), [2], 'Alert filter');
+expectSame($ids(fillup_filters(['fuel_type' => 'diesel'], $metric)), [], 'Fuel type filter');
+expectSame($ids(fillup_filters(['min_volume' => '32,5'], $metric)), [1, 3], 'Ranges accept decimal commas');
+expectSame($ids(fillup_filters(['min_volume' => '32,5', 'max_total' => '220'], $metric)), [3], 'Ranges combine');
+expectSame($ids(fillup_filters(['min_price' => '6.5', 'max_price' => '6.5'], $metric)), [2], 'Price range is inclusive');
+// 39.75 L is 10.5009 US gal, shown as 10.50, so it matches "at most 10.5".
+$gallons = [$fill(9, '2026-02-01', 3000, 39.75, 6.0, 10)];
+expectSame(count(fuel_telemetry($gallons, null, null, fillup_filter_predicate(fillup_filters(['max_volume' => '10.5'], $us)))['in_range']), 1, 'Ranges compare displayed values');
+expectSame(count(fuel_telemetry($gallons, null, null, fillup_filter_predicate(fillup_filters(['min_volume' => '10.51'], $us)))['in_range']), 0, 'US gallon range');
+// 6.00 per litre is 22.712 per US gallon.
+expectSame(count(fuel_telemetry($gallons, null, null, fillup_filter_predicate(fillup_filters(['max_price' => '22.712'], $us)))['in_range']), 1, 'Price per US gallon range');
+expectSame(count(fuel_telemetry($gallons, null, null, fillup_filter_predicate(fillup_filters(['max_price' => '22.711'], $us)))['in_range']), 0, 'Price per US gallon upper bound');
+expectSame(fillup_filter_count(fillup_filters(['station_id' => '3', 'min_total' => '1', 'max_total' => '9', 'flag' => 'paid'], $metric)), 3, 'A range counts once');
+expectSame(fillup_filter_query(fillup_filters(['station_id' => '3', 'max_volume' => '10.50', 'fuel_type' => 'lpg'], $metric)),
+    ['station_id' => 3, 'fuel_type' => 'lpg', 'max_volume' => '10.5'], 'Filters as link parameters');
+foreach ([['station_id' => 'x'], ['station_id' => '0'], ['fuel_type' => 'coal'], ['flag' => 'odd'], ['min_volume' => '-1'],
+    ['max_total' => 'abc'], ['min_price' => '7', 'max_price' => '6'], ['max_volume' => 'INF']] as $bad) {
+    try {
+        fillup_filters($bad, $metric);
+        throw new RuntimeException('Invalid filter accepted: ' . json_encode($bad));
+    } catch (FilterError) {
+    }
+}
+$alertRows = [];
+foreach ([[1, '2026-01-01', 1000], [2, '2026-01-08', 1500], [3, '2026-01-15', 2000], [4, '2026-01-22', 2500], [5, '2026-01-29', 3000]] as [$id, $d, $km]) {
+    $alertRows[] = $fill($id, $d, $km, 30, 6.0, 10, ['tank_before_liters' => $id === 5 ? 0.0 : 5.0, 'liters' => $id === 4 ? 60.0 : 30.0]);
+}
+$open = fillup_alert_ids($alertRows);
+expectSame(array_keys($open), array_map('intval', array_keys(fuel_anomalies($alertRows))), 'Open alerts follow the anomaly check');
+expectSame($open !== [], true, 'The test history has an alert');
+foreach ($alertRows as &$alertRow) {
+    if (isset($open[$alertRow['id']])) {
+        $alertRow['anomaly_dismissed'] = 1;
+    }
+}
+unset($alertRow);
+expectSame(fillup_alert_ids($alertRows), [], 'Dismissed alerts are not open');
+
+echo "Filter checks passed.\n";

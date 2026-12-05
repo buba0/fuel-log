@@ -52,6 +52,13 @@ function anomaly_fingerprint(array $rows, int $carId): string
 
 function handle_anomaly(PDO $pdo, int $userId, int $id): never
 {
+    review_anomaly($pdo, $userId, $id, input($_POST, 'action'), input($_POST, 'fingerprint'));
+    go('history', notice: 'Review saved.');
+}
+
+/** Dismisses an alert or applies its suggested tank level. The fingerprint guards against a changed history. */
+function review_anomaly(PDO $pdo, int $userId, int $id, string $action, string $fingerprint): void
+{
     $record = my_record($pdo, 'fill', $userId, $id);
     if (!$record) {
         throw new FormError(t('This record could not be found.'));
@@ -61,10 +68,9 @@ function handle_anomaly(PDO $pdo, int $userId, int $id): never
         query($pdo, 'SELECT id FROM cars WHERE id = ? AND user_id = ? FOR UPDATE', [$record['car_id'], $userId]);
         $rows = fill_rows($pdo, $userId);
         $notice = fuel_anomalies($rows)[$id] ?? null;
-        if (!$notice || !hash_equals(anomaly_fingerprint($rows, (int) $record['car_id']), input($_POST, 'fingerprint'))) {
+        if (!$notice || !hash_equals(anomaly_fingerprint($rows, (int) $record['car_id']), $fingerprint)) {
             throw new FormError(t('The fill-up history changed. Review the latest estimate before applying it.'));
         }
-        $action = input($_POST, 'action');
         if ($action === 'dismiss') {
             query($pdo, 'UPDATE fillups SET anomaly_dismissed = 1 WHERE id = ? AND user_id = ?', [$id, $userId]);
         } elseif ($action === 'apply' && $notice['suggested_percent'] !== null) {
@@ -78,5 +84,4 @@ function handle_anomaly(PDO $pdo, int $userId, int $id): never
         $pdo->rollBack();
         throw $exception;
     }
-    go('history', notice: 'Review saved.');
 }

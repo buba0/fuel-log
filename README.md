@@ -1,8 +1,8 @@
 # Fuel Log
 
-Fuel Log tracks vehicle fuel purchases, odometer readings, and fuel economy. Each account has its own vehicles, stations, fill-ups, units, language, theme, and API access.
+Fuel Log tracks vehicle fuel purchases, odometer readings, and fuel economy. Each account has its own vehicles, stations, fill-ups, maintenance reminders, units, language, theme, and API access.
 
-- [User guide](docs/USER-GUIDE.md) covers fill-ups, estimates, anomaly review, filters, and exports.
+- [User guide](docs/USER-GUIDE.md) covers fill-ups, estimates, anomaly review, maintenance reminders, filters, and exports.
 - [Deployment guide](docs/DEPLOYMENT.md) covers a fresh Ubuntu install, MySQL migrations, and web-server configuration.
 - [API and Grafana](docs/API.md) covers bearer tokens, JSON, Prometheus metrics, and dashboard setup.
 
@@ -27,6 +27,8 @@ php tests/domain.php
 - [Technical reference](docs/ARCHITECTURE.md)
 - [API and integrations](docs/API.md)
 - [Deployment and database creation](docs/DEPLOYMENT.md)
+- [iOS companion](ios/README.md)
+- [Desktop companion (Java)](desktop/README.md)
 
 ## One-command Ubuntu setup
 
@@ -39,3 +41,19 @@ This creates a local MySQL database and serves Fuel Log on port 8080. Validated 
 ## iOS companion
 
 The [iOS app](ios/README.md) provides an iPhone/iPad companion for your existing server. Open `ios/FuelLog.xcodeproj` in Xcode for personal device installation.
+
+## Desktop companion
+
+The [desktop app](desktop/README.md) is a native Java Swing client (Nimbus look and feel) for Linux, Windows and macOS. Download a Windows installer (`.msi`) or a macOS app (`.dmg`) with a bundled Java runtime from the Releases page, or build the jar with only a JDK 17+ and no third-party libraries. Since 1.4.0 the installed app updates itself from the Releases page. It covers everything the web app does through the API with a personal token: dashboard and economy chart, adding, editing, deleting and exporting fill-ups, vehicles, stations, fuel prices, economy alerts, maintenance reminders, account preferences and API tokens. The vehicle, station, preferences, token, alert and export features need a server from the same release.
+
+```sh
+cd desktop && ./build.sh && java -jar build/fuel-log-desktop.jar
+```
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and checks, and [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
+## License
+
+Fuel Log is released under the [MIT License](LICENSE). The bundled IBM Plex fonts are licensed under the [SIL Open Font License 1.1](public/assets/fonts/OFL.txt).

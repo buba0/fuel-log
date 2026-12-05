@@ -8,6 +8,7 @@ require __DIR__ . '/../src/api.php';
 require __DIR__ . '/../src/exports.php';
 require __DIR__ . '/../src/anomaly_views.php';
 require __DIR__ . '/../src/price_views.php';
+require __DIR__ . '/../src/maintenance_views.php';
 
 header('Content-Type: text/html; charset=UTF-8');
 header('Cache-Control: no-store');
@@ -102,7 +103,13 @@ try {
             message_page('Record unavailable', 'Choose a valid action.');
             exit;
         }
-        $stats = fuel_telemetry(fill_rows($pdo, $userId, id_value($_GET, 'car_id')), $from ?: null, $to ?: null);
+        try {
+            [$stats] = filtered_telemetry($pdo, $userId, $_GET, units_for($user), $from ?: null, $to ?: null);
+        } catch (FilterError $ex) {
+            http_response_code(422);
+            message_page('Record unavailable', $ex->getMessage());
+            exit;
+        }
         $stats['in_range'] = sort_fillup_history($stats['in_range'], input($_GET, 'sort', 'date_desc'));
         export_fillups($stats, $user, input($_GET, 'format', 'csv'));
     }
@@ -113,8 +120,13 @@ try {
     unset($vehicle);
     $id = id_value($_GET, 'id');
     $record = false;
-    if (in_array($page, ['car', 'station', 'fill', 'delete-fill'], true) && ($id || $page === 'delete-fill')) {
-        $record = my_record($pdo, $page === 'delete-fill' ? 'fill' : $page, $userId, $id);
+    $recordTypes = ['car' => 'car', 'station' => 'station', 'fill' => 'fill', 'delete-fill' => 'fill',
+        'maintenance-task' => 'maintenance-task', 'maintenance-done' => 'maintenance-task',
+        'delete-maintenance-task' => 'maintenance-task', 'delete-maintenance-entry' => 'maintenance-entry'];
+    // These pages always act on an existing record; the others add a new one when no ID is given.
+    $needsRecord = in_array($page, ['delete-fill', 'maintenance-done', 'delete-maintenance-task', 'delete-maintenance-entry'], true);
+    if (isset($recordTypes[$page]) && ($id || $needsRecord)) {
+        $record = my_record($pdo, $recordTypes[$page], $userId, $id);
         if (!$record) {
             http_response_code(404);
             message_page('Record unavailable', 'This record could not be found.');
@@ -135,19 +147,9 @@ try {
                     if (!in_array($action, ['create', 'revoke'], true)) {
                         throw new FormError(t('Choose a valid action.'));
                     }
-                    $token = $action === 'create' ? bin2hex(random_bytes(32)) : null;
-                    if ($token) {
-                        $name = trim(input($_POST, 'token_name')) ?: t('API token');
-                        if (preg_match_all('/./us', $name) > 80 || !preg_match('//u', $name)) {
-                            throw new FormError(t('Token name must be at most 80 characters.'));
-                        }
-                        query($pdo, 'INSERT INTO api_tokens (user_id, name, token_hash) VALUES (?, ?, ?)', [$userId, $name, hash('sha256', $token)]);
-                    } elseif (input($_POST, 'token_id') === 'legacy') {
-                        query($pdo, 'UPDATE profiles SET api_token_hash = NULL WHERE id = ?', [$userId]);
-                    } else {
-                        $tokenId = id_value($_POST, 'token_id');
-                        if (!$tokenId) { throw new FormError(t('Choose a valid action.')); }
-                        query($pdo, 'DELETE FROM api_tokens WHERE id = ? AND user_id = ?', [$tokenId, $userId]);
+                    $token = $action === 'create' ? create_api_token($pdo, $userId, input($_POST, 'token_name')) : null;
+                    if (!$token) {
+                        revoke_api_token($pdo, $userId, input($_POST, 'token_id'));
                     }
                     unset($_SESSION['new_api_token']);
                     if ($token) {
@@ -166,6 +168,18 @@ try {
                     save_fill($pdo, $userId, $units, $record);
                 case 'settings':
                     save_settings($pdo, $userId);
+                case 'maintenance-task':
+                    persist_maintenance_task($pdo, $userId, $units, $record);
+                    go('maintenance', notice: 'Maintenance task saved.');
+                case 'maintenance-done':
+                    persist_maintenance_done($pdo, $userId, $units, $record);
+                    go('maintenance', notice: 'Service recorded.');
+                case 'delete-maintenance-task':
+                    query($pdo, 'DELETE FROM maintenance_tasks WHERE id = ? AND user_id = ?', [$id, $userId]);
+                    go('maintenance', notice: 'Maintenance task deleted.');
+                case 'delete-maintenance-entry':
+                    delete_maintenance_entry($pdo, $userId, $record);
+                    go('maintenance-task', ['id' => $record['task_id']], 'Service record deleted.');
                 case 'delete-fill':
                     query($pdo, 'DELETE FROM fillups WHERE id = ? AND user_id = ?', [$id, $userId]);
                     go('history', notice: 'Fill-up deleted.');
@@ -197,6 +211,11 @@ try {
         'station' => $record ? 'Edit station' : 'Add station',
         'settings' => 'Preferences',
         'prices' => 'Fuel prices',
+        'maintenance' => 'Maintenance',
+        'maintenance-task' => $record ? 'Edit maintenance task' : 'Add maintenance task',
+        'maintenance-done' => 'Mark maintenance done',
+        'delete-maintenance-task' => 'Delete maintenance task',
+        'delete-maintenance-entry' => 'Delete service record',
         default => '',
     };
 
@@ -215,6 +234,10 @@ try {
         'car', 'station' => directory_form($page, $record, $units),
         'settings' => settings_page($user, $cars, $stations, query($pdo, 'SELECT id, name, created_at FROM api_tokens WHERE user_id = ? ORDER BY created_at DESC, id DESC', [$userId])->fetchAll()),
         'prices' => price_page($allRows, $user),
+        'maintenance' => maintenance_page(maintenance_overview($pdo, $userId), $user, $cars),
+        'maintenance-task' => maintenance_task_form($record ? maintenance_overview($pdo, $userId, (int) $record['id'])[0] : false, $user, $cars, latest_odometer_readings($pdo, $userId)),
+        'maintenance-done' => maintenance_done_form(maintenance_overview($pdo, $userId, (int) $record['id'])[0], $user, latest_odometer_readings($pdo, $userId)),
+        'delete-maintenance-task', 'delete-maintenance-entry' => maintenance_delete_form($page, $record, $user),
     };
     layout_end();
 } catch (Throwable $exception) {

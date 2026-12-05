@@ -12,6 +12,15 @@
 
 Filter by vehicle and dates, or use **Lifetime**, **Last 30 days**, **Last 90 days**, or **This year**. **Fill-ups** shows the distance since the preceding fill-up for that vehicle. Sort the history by date, distance, efficiency, or amount paid.
 
+Open **More filters** to narrow the dashboard, the history and downloads further:
+
+- **Station**: fill-ups at one station.
+- **Fuel type**: fill-ups of vehicles with that fuel type.
+- **Show**: fill-ups with an open fuel economy alert, with an estimated tank level or odometer, gifted fuel (zero price), or paid fuel only.
+- **Fuel added**, **Price** and **Paid**: a minimum, a maximum or both, in your units and currency. Ranges include their limits and compare the values as the history shows them.
+
+The dashboard totals and averages then cover only the matching fill-ups. Distance and fuel economy of a fill-up are still measured from the vehicle's previous fill-up, even when a filter hides that one. **More filters** shows how many are active, and **Clear filters** removes all of them.
+
 For each pair of consecutive fill-ups for the same vehicle, estimated fuel used is the fuel after the earlier fill-up minus the fuel remaining before the later one. Fuel economy divides that estimate by the odometer difference. The first fill-up establishes the baseline. An economy estimate requires a positive distance and positive fuel use.
 
 Intervals belong to the later fill-up, even when the earlier one was outside the date filter. **Average distance between fill-ups** uses valid odometer differences, including zero. **Average time between fill-ups** uses calendar days, so entries on the same date contribute zero days. Average fuel economy divides fuel used across valid intervals by the distance covered in those intervals.
@@ -21,6 +30,14 @@ Intervals belong to the later fill-up, even when the earlier one was outside the
 Fuel Log compares an interval against the vehicle's prior distance-weighted average after at least three valid earlier intervals. It flags consumption more than 1.5 times the prior average. A gap more than 1.7 times the usual time between fill-ups may suggest a missing record.
 
 If the later fill-up was entered with an empty tank, Fuel Log may propose a starting level based on the amount of fuel it expected the vehicle to use. The suggestion applies to the **later fill-up**, at arrival before fuel was added. Use your receipt or recollection to check the estimate before applying it. If a fill-up was missed, add the actual record when you have the details. Review, correct, or dismiss the notice from the app.
+
+## Keep track of maintenance
+
+Open **Maintenance** to add service reminders for each vehicle, such as an oil change every 15,000 km or 12 months, or a yearly technical inspection. Enter a distance interval, a time interval, or both; with both, the task is due at whichever comes first. When you add a task, say when it was last done and the odometer reading at the time. The reading is pre-filled from the vehicle's latest fill-up.
+
+Fuel Log compares the next due distance with the vehicle's latest fill-up odometer reading, so keep logging fill-ups to keep reminders current. A task is **due soon** within 1,000 km or 30 days (10% of the interval for short intervals) and **overdue** once the distance or date is reached. Due tasks also appear at the top of the dashboard.
+
+After a service, choose **Mark done** and enter the date, odometer reading and, optionally, the cost and notes. The next due distance and date start from the newest record. If you recorded a service by mistake, open the task and delete that record: the task falls back to the previous one. A task always keeps at least one record.
 
 ## Change display preferences
 

@@ -15,10 +15,14 @@ Nginx serves assets and routes application requests to public/index.php through 
 | src/anomalies.php | Prior-history baselines and tank estimates |
 | src/anomaly_views.php | Alert dialogs, stale-history checks and transactional corrections |
 | src/price_views.php | Paid-fuel averages and station/month comparisons |
+| src/maintenance.php | Maintenance due dates, distances and status (pure functions, tested in tests/domain.php) |
+| src/maintenance_views.php | Maintenance list, task and service forms, dashboard reminder |
 | src/exports.php | CSV, TXT, JSON, native XLSX and DOCX |
 | src/api.php | Account-scoped JSON and Prometheus endpoints |
 | public/assets/app.js | Live previews, settings, navigation, dialogs and odometer prediction |
 | public/assets/app.css | Themes, responsive layout and compact tables |
+| ios/ | Native SwiftUI client using the JSON API |
+| desktop/ | Native Java Swing (Nimbus) client using the JSON API; no third-party dependencies |
 
 ## Data and calculations
 
@@ -28,13 +32,15 @@ Each fill-up saves the tank capacity used at entry time and its estimated initia
 
 For each vehicle, entries sort by date, odometer and ID. Fuel used equals previous initial fuel plus previous purchased fuel minus current initial fuel. Economy divides fuel used by distance, multiplied by 100. Positive distance and fuel are required. Average economy divides total valid fuel by total valid distance.
 
+Maintenance tasks belong to a vehicle (composite key on user and vehicle) and keep a service history in maintenance_log, deleted with the task. The newest history entry is the baseline for the next due distance and date, so there is no separate "last done" column to drift out of sync. Current distance is the vehicle's latest fill-up odometer reading.
+
 Filters assign an interval to its ending entry and retain an earlier baseline. Gifted fuel contributes to volume and usage. Purchase-price averages divide spending by paid litres only.
 
 ## Authentication and API
 
 PHP password_hash/password_verify handle local credentials. Session IDs rotate at login. Cookies are HTTP-only and SameSite=Lax, with Secure enabled under HTTPS. State-changing forms require CSRF tokens. Queries use prepared parameters and authenticated ownership checks.
 
-API tokens are random 256-bit values stored as SHA-256 hashes. Personal and Grafana service tokens are independent. See API.md for endpoints, query parameters and metric definitions.
+API tokens are random 256-bit values stored as SHA-256 hashes. Personal and Grafana service tokens are independent. See API.md for endpoints, query parameters and metric definitions. The iOS and desktop clients authenticate only with personal tokens, never follow redirects, and do not retry writes automatically.
 
 ## Integrations
 
@@ -45,4 +51,4 @@ XLSX and DOCX use PHP ZipArchive and Office Open XML. CSV protects formula-like 
 
 ## Operations
 
-Run PHP lint and tests/domain.php after code changes. Apply numbered migrations before the corresponding release. Back up MySQL and the protected configuration. The Ubuntu installer targets a fresh Ubuntu 24.04 host, installs local MySQL and serves HTTP on port 8080. It refuses existing installations. A fresh Ubuntu 24.04 container installation passed, including account registration, correct/incorrect login and chart navigation.
+Run PHP lint and tests/domain.php after code changes. For the desktop client, run `desktop/build.sh test`. Apply numbered migrations before the corresponding release. Back up MySQL and the protected configuration. The Ubuntu installer targets a fresh Ubuntu 24.04 host, installs local MySQL and serves HTTP on port 8080. It refuses existing installations. A fresh Ubuntu 24.04 container installation passed, including account registration, correct/incorrect login and chart navigation.

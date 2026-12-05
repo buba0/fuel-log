@@ -1,0 +1,99 @@
+# Builds and tests the desktop client on Windows, macOS and Linux, packages it with a bundled
+# Java runtime: a Windows installer (.msi) and portable .zip, macOS disk images (.dmg) for Intel and,
+# on releases, Apple silicon, and a Linux .tar.gz, and checks that an installed older build updates
+# itself to the new package. Packages are kept as workflow artifacts; pushing a tag such as
+# desktop-v1.3.2 also attaches them to a GitHub release.
+#
+# GitHub's Apple silicon runners are often unavailable (the job waits about 15 minutes and fails
+# without starting). That job therefore runs only for release tags and never blocks the release:
+# if it fails, the release is published without the Apple silicon disk image. Apple silicon copies
+# then offer that version through the releases page instead of installing it, and the Intel disk
+# image runs there under Rosetta.
+name: Desktop packages
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
+  push:
+    tags:
+      - "desktop-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.optional }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(startsWith(github.ref, 'refs/tags/desktop-v') && '[{"name":"Windows x64","os":"windows-latest","optional":false},{"name":"macOS Intel","os":"macos-15-intel","optional":false},{"name":"Linux x64","os":"ubuntu-latest","optional":false},{"name":"macOS Apple silicon (optional)","os":"macos-latest","optional":true}]' || '[{"name":"Windows x64","os":"windows-latest","optional":false},{"name":"macOS Intel","os":"macos-15-intel","optional":false},{"name":"Linux x64","os":"ubuntu-latest","optional":false}]') }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install the WiX Toolset (Windows installer builder)
+        if: runner.os == 'Windows'
+        run: |
+          if ! command -v candle >/dev/null 2>&1; then
+            choco install wixtoolset --no-progress -y
+            echo "C:\\Program Files (x86)\\WiX Toolset v3.14\\bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Build and test
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a desktop/build.sh test
+          else
+            desktop/build.sh test
+          fi
+
+      - name: Package
+        run: desktop/packaging/package.sh
+
+      - name: Self-update test (install an older build, let it update itself)
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            xvfb-run -a desktop/packaging/update-test.sh
+          else
+            desktop/packaging/update-test.sh
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fuel-log-desktop-${{ runner.os }}-${{ runner.arch }}
+          path: desktop/build/dist/*
+          if-no-files-found: error
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "Fuel Log Desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --generate-notes \
+            --notes "Installers with a bundled Java runtime. Fuel Log Desktop 1.4.0 and newer offer this update in Help → Check for updates; see desktop/README.md for installation notes."
